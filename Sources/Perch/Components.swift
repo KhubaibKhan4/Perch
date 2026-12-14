@@ -34,6 +34,7 @@ enum Theme {
     static let stroke = Color.white.opacity(0.08)
     static let secondary = Color.white.opacity(0.55)
     static let tertiary = Color.white.opacity(0.35)
+    static let accentColor = Color(red: 0.7, green: 0.47, blue: 0.95)
     static let accent = LinearGradient(colors: [Color(red: 0.55, green: 0.45, blue: 1), Color(red: 0.95, green: 0.45, blue: 0.7)],
                                        startPoint: .topLeading, endPoint: .bottomTrailing)
     static let spring = Animation.spring(response: 0.35, dampingFraction: 0.78)

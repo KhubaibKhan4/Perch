@@ -16,6 +16,9 @@ enum Prefs {
     static let clipboardHistory = "clipboardHistory"
     static let systemHUD = "systemHUD"
     static let dropDownMacApps = "dropDownMacApps"
+    static let approveInNotch = "approveInNotch"
+    static let approvalWait = "approvalWait"
+    static let replyWindow = "replyWindow"
 
     static func register() {
         UserDefaults.standard.register(defaults: [
@@ -32,6 +35,9 @@ enum Prefs {
             clipboardHistory: true,
             systemHUD: true,
             dropDownMacApps: false,
+            approveInNotch: true,
+            approvalWait: 60.0,
+            replyWindow: 12.0,
         ])
     }
 }
@@ -75,7 +81,7 @@ final class NotchModel: ObservableObject {
     static let shared = NotchModel()
 
     enum Mode: Equatable { case collapsed, peek, open }
-    enum Page: Equatable { case home, app(UUID), add, settings, music, timer, agents, shelf, calendar, clipboard }
+    enum Page: Equatable { case home, app(UUID), add, settings, music, timer, agents, shelf, calendar, clipboard, requests }
 
     @Published var mode: Mode = .collapsed
     @Published var page: Page = .home
@@ -94,6 +100,8 @@ final class NotchModel: ObservableObject {
             let shown = AgentMonitor.shared.sessions.prefix(4)
             let rowsHeight = shown.isEmpty ? 54 : shown.reduce(CGFloat(0)) { $0 + ($1.live?.progress != nil ? 68 : 56) }
             size = CGSize(width: 720, height: notchSize.height + 24 + rowsHeight + 64)
+        case .requests:
+            size = CGSize(width: 720, height: notchSize.height + RequestCardMetrics.height(for: AgentRequests.shared.current))
         case .clipboard:
             let rows = CGFloat(min(max(ClipboardHistory.shared.filtered.count, 1), 7))
             size = CGSize(width: 700, height: notchSize.height + 34 + rows * 42 + 16)
@@ -130,6 +138,7 @@ final class NotchModel: ObservableObject {
 
     var wingWidth: CGFloat {
         switch ActivityCenter.shared.compact {
+        case .request: return 176
         case .alert:
             switch ActivityCenter.shared.alert?.kind {
             case .newMessage: return 92

@@ -17,6 +17,9 @@ struct SettingsView: View {
     @AppStorage(Prefs.systemHUD) private var systemHUD = true
     @AppStorage(Prefs.dropDownMacApps) private var dropDownMacApps = false
     @State private var axTrusted = AXIsProcessTrusted()
+    @AppStorage(Prefs.approveInNotch) private var approveInNotch = true
+    @AppStorage(Prefs.approvalWait) private var approvalWait = 60.0
+    @AppStorage(Prefs.replyWindow) private var replyWindow = 12.0
     @ObservedObject private var calendar = CalendarWatcher.shared
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
@@ -58,6 +61,27 @@ struct SettingsView: View {
                     SettingRow(symbol: "sparkles", title: "AI agent alerts",
                                detail: "Bounce the island when Claude Code or Codex finishes or needs you.") {
                         Toggle("", isOn: $agentAlerts).labelsHidden()
+                    }
+                    Divider().overlay(Theme.stroke)
+                    SettingRow(symbol: "hand.raised.fill", title: "Approve from the notch",
+                               detail: "Allow or deny Claude Code's requests and answer its questions in the island.") {
+                        Toggle("", isOn: $approveInNotch).labelsHidden()
+                    }
+                    Divider().overlay(Theme.stroke)
+                    SettingRow(symbol: "hourglass", title: "Wait for an answer",
+                               detail: "Then Claude asks in its own window as usual.") {
+                        Picker("", selection: $approvalWait) {
+                            Text("30 s").tag(30.0); Text("1 min").tag(60.0); Text("5 min").tag(300.0)
+                        }
+                        .pickerStyle(.segmented).labelsHidden().frame(width: 170)
+                    }
+                    Divider().overlay(Theme.stroke)
+                    SettingRow(symbol: "arrowshape.turn.up.left.fill", title: "Reply when Claude finishes",
+                               detail: "Keeps the reply box open briefly; Claude's turn ends after it closes.") {
+                        Picker("", selection: $replyWindow) {
+                            Text("Off").tag(0.0); Text("12 s").tag(12.0); Text("30 s").tag(30.0)
+                        }
+                        .pickerStyle(.segmented).labelsHidden().frame(width: 170)
                     }
                     Divider().overlay(Theme.stroke)
                     SettingRow(symbol: "text.below.photo", title: "Live task names",

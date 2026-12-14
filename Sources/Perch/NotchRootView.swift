@@ -147,6 +147,7 @@ struct NotchContent: View {
             case .shelf: ShelfPageView()
             case .calendar: CalendarPageView()
             case .clipboard: ClipboardPageView()
+            case .requests: RequestsPageView()
             case .app(let id):
                 if let app = store.app(id) { AppPageView(app: app) } else { HomeView() }
             }

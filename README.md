@@ -26,9 +26,27 @@ Perch finds Claude Code, Codex, Gemini CLI, Cursor Agent, OpenCode and Aider run
 - Shows the **session's real name**, **what it's doing right now** ("Editing Shelf.swift", "Run the tests") and **task progress** (2/5) beside the notch.
 - Bounces when an agent finishes or needs your approval; click to jump to its terminal.
 - Claude Code status is read from its own session logs in `~/.claude/projects`, locally and read-only.
-- Optional one-click Claude Code hooks for instant "needs your approval" alerts. These are added to `~/.claude/settings.json` with a backup saved first, and can be removed from the same screen.
-
 ![Agents](docs/screenshots/agents.png)
+
+### Approve, answer and reply to Claude from the notch
+Turn it on once in the Agents tab (**Turn On**), and Claude Code stops interrupting you in the terminal:
+
+- **Allow / Deny**: when Claude wants to run a command, edit a file or use a tool, the island drops down with exactly what it will do. Choose **Allow** (⌘↩), **Always** (adds Claude's suggested rule, so it won't ask again), **Deny**, or type what to do instead. The ✓ and ✕ are also right beside the notch.
+- **Questions**: when Claude asks a multiple-choice question, pick an answer (⌘1–9) or type your own.
+- **Reply**: when Claude finishes, read its last message and send a follow-up so it keeps going.
+- If you don't answer in time (30 s, 1 min or 5 min), Claude asks in its own window as usual, and the same happens if Perch isn't running.
+
+| Allow / Deny | Beside the notch |
+|---|---|
+| ![Approve](docs/screenshots/approve.png) | ![Approve beside the notch](docs/screenshots/island-approve.png) |
+
+| Question | Reply |
+|---|---|
+| ![Question](docs/screenshots/question.png) | ![Reply](docs/screenshots/reply.png) |
+
+**How it works:** **Turn On** adds hooks to `~/.claude/settings.json` (`PermissionRequest`, `PreToolUse` for `AskUserQuestion`, `Stop`, `UserPromptSubmit`, `Notification`), saving a backup first and keeping your own hooks. Each hook runs `Perch --hook <event>`, a ~10 ms helper that passes the request to the app over a Unix socket only your user can open (`~/Library/Application Support/Perch/hooks.sock`) and prints Perch's answer. **Remove** takes the hooks out again.
+
+Note: the reply box holds Claude's turn open while it's visible (12 s by default; set it to Off in Settings).
 
 ### Live activities
 - **Now playing** (Apple Music & Spotify): artwork, waveform, seek bar, controls.
@@ -77,7 +95,7 @@ For development:
 swift build
 .build/out/Products/Debug/Perch                     # run
 .build/out/Products/Debug/Perch --snapshot /tmp/p   # render every UI state to PNGs
-.build/out/Products/Debug/Perch --selftest          # parsing / settings tests
+.build/out/Products/Debug/Perch --selftest          # parsing, settings and end-to-end hook tests
 .build/out/Products/Debug/Perch --claude-status     # what Perch reads from recent Claude Code sessions
 ```
 
@@ -109,7 +127,9 @@ Sources/Perch/
   LiveViews.swift                   compact island views, music, timer, tabs
   FeatureViews.swift                agents, shelf, calendar, quick-ask
   ActivityCenter.swift              decides what the closed island shows
-  AgentMonitor.swift                finds AI agents, Claude Code hooks
+  AgentMonitor.swift                finds AI agents, installs Claude Code hooks
+  HookBridge.swift                  hook helper (--hook) and the app's Unix-socket server
+  AgentRequests.swift, ApprovalViews.swift   Allow/Deny, questions and replies
   ClaudeTranscript.swift            reads Claude Code session logs incrementally
   ClipboardHistory.swift, Shelf.swift, CalendarWatcher.swift
   SystemHUD.swift                   volume & brightness
@@ -129,3 +149,5 @@ Scripts/                            build.sh, make-icon.swift
 ## Roadmap
 - Trial + license keys, auto-updates (Sparkle), notarized DMG
 - More agents' live progress (Codex, Gemini CLI session logs)
+- Reply to an idle Claude session at any time (not only right after it finishes)
+- Claude plan usage meter

@@ -63,6 +63,8 @@ enum SelfTest {
         check(ClaudeTranscript.folderName(for: "/Users/a b/My_App") == "-Users-a-b-My-App", "log: project folder name")
         try? FileManager.default.removeItem(at: dir)
 
+        hookBridgeTests(check)
+
         print("info: volume", SystemHUD.volume(of: SystemHUD.defaultOutputDevice()).map { String(format: "%.2f", $0) } ?? "n/a",
               "brightness", SystemHUD.brightness().map { String(format: "%.2f", $0) } ?? "n/a",
               "accessibility", AXIsProcessTrusted())
@@ -78,7 +80,10 @@ enum SelfTest {
                 let hooks = json["hooks"] as! [String: Any]
                 check(json["model"] as? String == "opus", "hooks: keeps other settings")
                 check((hooks["Stop"] as! [Any]).count == 2, "hooks: keeps the user's own Stop hook")
-                check(hooks["Notification"] != nil && hooks["UserPromptSubmit"] != nil, "hooks: adds Notification + UserPromptSubmit")
+                check(hooks["Notification"] != nil && hooks["UserPromptSubmit"] != nil && hooks["PermissionRequest"] != nil, "hooks: adds Notification, UserPromptSubmit, PermissionRequest")
+                let pre = (hooks["PreToolUse"] as? [[String: Any]])?.first
+                check(pre?["matcher"] as? String == "AskUserQuestion"
+                      && ((pre?["hooks"] as? [[String: Any]])?.first?["timeout"] as? Int) == 600, "hooks: question hook with matcher and timeout")
                 try monitor.installHooks()
                 let again = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
                 check(((again["hooks"] as! [String: Any])["Stop"] as! [Any]).count == 2, "hooks: installing twice doesn't duplicate")
@@ -113,5 +118,155 @@ enum SelfTest {
             print("  steps: \(s.doneCount)/\(s.steps.count)  now: \(s.currentStep ?? "-")")
         }
         exit(0)
+    }
+
+    /// Runs the real hook helper (this binary with --hook) against the real socket server and request queue.
+    static func hookBridgeTests(_ check: (Bool, String) -> Void) {
+        // Never touch the running app's socket.
+        setenv("PERCH_HOOK_SOCKET", NSTemporaryDirectory() + "perch-test-\(getpid()).sock", 1)
+        Prefs.register()
+        UserDefaults.standard.set(true, forKey: Prefs.approveInNotch)
+        UserDefaults.standard.set(12.0, forKey: Prefs.replyWindow)
+        let requests = AgentRequests.shared
+        requests.headless = true
+        requests.start()
+
+        let socket = HookBridge.socketPath
+        func spin(until done: () -> Bool, timeout: TimeInterval = 5) -> Bool {
+            let end = Date().addingTimeInterval(timeout)
+            while !done() && Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+            return done()
+        }
+        /// Starts the helper; returns a function that waits for its output.
+        func runHelper(_ event: String, _ payload: [String: Any]) -> (Process, () -> [String: Any]?) {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
+            p.arguments = ["--hook", event]
+            var env = ProcessInfo.processInfo.environment
+            env["PERCH_HOOK_SOCKET"] = socket
+            p.environment = env
+            let inPipe = Pipe(), outPipe = Pipe()
+            p.standardInput = inPipe
+            p.standardOutput = outPipe
+            try? p.run()
+            inPipe.fileHandleForWriting.write(try! JSONSerialization.data(withJSONObject: payload))
+            try? inPipe.fileHandleForWriting.close()
+            var output: Data?
+            DispatchQueue.global().async {
+                let d = outPipe.fileHandleForReading.readDataToEndOfFile()
+                DispatchQueue.main.async { output = d }
+            }
+            return (p, {
+                _ = spin(until: { output != nil })
+                guard let d = output, !d.isEmpty else { return [:] }
+                return try? JSONSerialization.jsonObject(with: d) as? [String: Any]
+            })
+        }
+        let base: [String: Any] = ["session_id": "t", "cwd": "/tmp/demo-project", "transcript_path": "/nonexistent.jsonl"]
+
+        // 1. Permission → Allow
+        var payload = base
+        payload["hook_event_name"] = "PermissionRequest"
+        payload["tool_name"] = "Bash"
+        payload["tool_input"] = ["command": "rm -rf node_modules", "description": "Remove node_modules"]
+        payload["permission_suggestions"] = [["type": "addRules", "behavior": "allow", "destination": "localSettings",
+                                              "rules": [["toolName": "Bash", "ruleContent": "rm -rf node_modules"]]]]
+        var (_, wait) = runHelper("permission", payload)
+        check(spin(until: { requests.current != nil }), "hooks: permission request reaches the notch")
+        if case .permission(let tool, let command, let detail, let always)? = requests.current?.kind {
+            check(tool == "run a command" && command == "rm -rf node_modules" && detail == "Remove node_modules" && always,
+                  "hooks: card shows the command")
+        } else { check(false, "hooks: card shows the command") }
+        check(requests.current?.project == "demo-project", "hooks: card names the project")
+        requests.allow(requests.current!.id)
+        var out = wait()
+        let decision = ((out?["hookSpecificOutput"] as? [String: Any])?["decision"] as? [String: Any])
+        check((out?["hookSpecificOutput"] as? [String: Any])?["hookEventName"] as? String == "PermissionRequest"
+              && decision?["behavior"] as? String == "allow" && decision?["updatedPermissions"] == nil,
+              "hooks: Allow → {decision: {behavior: allow}}")
+
+        // 2. Permission → Always allow
+        (_, wait) = runHelper("permission", payload)
+        _ = spin(until: { requests.current != nil })
+        requests.allow(requests.current!.id, always: true)
+        out = wait()
+        let always = ((out?["hookSpecificOutput"] as? [String: Any])?["decision"] as? [String: Any])
+        check((always?["updatedPermissions"] as? [[String: Any]])?.first?["destination"] as? String == "localSettings",
+              "hooks: Always → passes Claude's suggested rule")
+
+        // 3. Permission → Deny with a note
+        (_, wait) = runHelper("permission", payload)
+        _ = spin(until: { requests.current != nil })
+        requests.deny(requests.current!.id, message: "use npm ci instead")
+        out = wait()
+        let denied = ((out?["hookSpecificOutput"] as? [String: Any])?["decision"] as? [String: Any])
+        check(denied?["behavior"] as? String == "deny" && (denied?["message"] as? String)?.contains("use npm ci instead") == true,
+              "hooks: Deny + note → behavior deny with message")
+
+        // 4. Question → answer
+        var question = base
+        question["hook_event_name"] = "PreToolUse"
+        question["tool_name"] = "AskUserQuestion"
+        question["tool_input"] = ["questions": [["question": "Which database?", "header": "DB", "multiSelect": false,
+                                                 "options": [["label": "Postgres", "description": "Relational"],
+                                                             ["label": "SQLite", "description": "File"]]]]]
+        (_, wait) = runHelper("question", question)
+        _ = spin(until: { requests.current != nil })
+        if case .questions(let qs)? = requests.current?.kind {
+            check(qs.first?.options.map(\.label) == ["Postgres", "SQLite"], "hooks: question options parsed")
+        } else { check(false, "hooks: question options parsed") }
+        requests.answer(requests.current!.id, answers: ["Which database?": "SQLite"])
+        out = wait()
+        let hso = out?["hookSpecificOutput"] as? [String: Any]
+        let updated = hso?["updatedInput"] as? [String: Any]
+        check(hso?["permissionDecision"] as? String == "allow"
+              && (updated?["answers"] as? [String: String])?["Which database?"] == "SQLite"
+              && (updated?["questions"] as? [Any])?.count == 1,
+              "hooks: answer → allow + updatedInput with questions and answers")
+
+        // 5. Finished → reply
+        var stop = base
+        stop["hook_event_name"] = "Stop"
+        stop["stop_hook_active"] = false
+        stop["last_assistant_message"] = "**Done.** I fixed the bug in `Login.swift`."
+        (_, wait) = runHelper("stop", stop)
+        _ = spin(until: { requests.current != nil })
+        if case .finished(let message)? = requests.current?.kind {
+            check(message == "Done. I fixed the bug in Login.swift.", "hooks: finished card shows Claude's last message")
+        } else { check(false, "hooks: finished card shows Claude's last message") }
+        requests.reply(requests.current!.id, text: "Now add a test for it")
+        out = wait()
+        check(out?["decision"] as? String == "block" && (out?["reason"] as? String)?.contains("Now add a test for it") == true,
+              "hooks: reply → decision block with the message")
+
+        // 6. Finished, ignored → no decision after the reply window
+        UserDefaults.standard.set(1.0, forKey: Prefs.replyWindow)
+        (_, wait) = runHelper("stop", stop)
+        _ = spin(until: { requests.current != nil })
+        out = wait()
+        check(out?.isEmpty == true && spin(until: { requests.current == nil }), "hooks: ignored reply box closes with no decision")
+
+        // 7. Claude gives up waiting (hook killed) → card disappears
+        let (proc, _) = runHelper("permission", payload)
+        _ = spin(until: { requests.current != nil })
+        proc.terminate()
+        check(spin(until: { requests.current == nil }), "hooks: card removed when Claude stops waiting")
+
+        // 8. Perch not running → helper says nothing, quickly
+        HookServer.shared.stop()
+        let start = Date()
+        (_, wait) = runHelper("permission", payload)
+        out = wait()
+        check(out?.isEmpty == true && Date().timeIntervalSince(start) < 2, "hooks: no Perch → no decision (normal prompt)")
+
+        // 9. Turned off → no decision
+        UserDefaults.standard.set(false, forKey: Prefs.approveInNotch)
+        HookServer.shared.start()
+        (_, wait) = runHelper("permission", payload)
+        out = wait()
+        check(out?.isEmpty == true && requests.current == nil, "hooks: setting off → no decision")
+        HookServer.shared.stop()
+        UserDefaults.standard.set(true, forKey: Prefs.approveInNotch)
+        UserDefaults.standard.set(12.0, forKey: Prefs.replyWindow)
     }
 }

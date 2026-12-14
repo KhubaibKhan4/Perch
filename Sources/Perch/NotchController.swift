@@ -74,6 +74,7 @@ final class NotchController: NSObject {
             .environmentObject(CalendarWatcher.shared)
             .environmentObject(Shelf.shared)
             .environmentObject(ClipboardHistory.shared)
+            .environmentObject(AgentRequests.shared)
         let host = NSHostingView(rootView: root)
         host.sizingOptions = []
         panel.contentView = host
@@ -95,7 +96,7 @@ final class NotchController: NSObject {
                 let x = event.locationInWindow.x
                 let compact = ActivityCenter.shared.compact
                 // With live activity beside the notch, the whole island opens it, except the Join button.
-                let onActivity = compact != nil && !(compact == .meeting && x > mid)
+                let onActivity = compact != nil && !((compact == .meeting || compact == .request) && x > mid)
                 if onActivity || abs(x - mid) <= self.model.notchSize.width / 2 {
                     self.open(page: self.pageForOpening(), activate: true, sticky: true)
                 }
@@ -115,7 +116,7 @@ final class NotchController: NSObject {
         // Re-fit the closed island when an activity starts, ends or an alert appears.
         activityObserver = ActivityCenter.shared.objectWillChange
             .merge(with: AgentMonitor.shared.objectWillChange, CalendarWatcher.shared.objectWillChange,
-                   ClipboardHistory.shared.objectWillChange)
+                   ClipboardHistory.shared.objectWillChange, AgentRequests.shared.objectWillChange)
             .sink { [weak self] _ in
                 DispatchQueue.main.async {
                     // The root view reads these through ActivityCenter, so nudge it to redraw too.
@@ -183,6 +184,12 @@ final class NotchController: NSObject {
         guard size != lastExpandedSize else { return }
         lastExpandedSize = size
         resizeWindow(to: size)
+    }
+
+    /// Re-measures the open page (e.g. when the request card changes).
+    func refitForContent() {
+        lastExpandedSize = .zero
+        refitExpanded()
     }
 
     /// Opens (or switches) to a page without taking keyboard focus, e.g. while dragging files over the notch.

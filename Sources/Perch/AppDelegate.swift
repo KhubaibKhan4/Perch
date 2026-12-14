@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller.start()
         ActivityCenter.shared.start()
         AgentMonitor.shared.start()
+        AgentRequests.shared.start()
         CalendarWatcher.shared.start()
         ClipboardHistory.shared.start()
         SystemHUD.shared.start()
@@ -39,6 +40,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 controller.open(page: .home, activate: false, sticky: true)
             }
         }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        // Any card still waiting goes back to Claude's own prompt when the socket closes.
+        HookServer.shared.stop()
     }
 
     // MARK: perch:// links (sent by Claude Code hooks)

@@ -47,7 +47,7 @@ struct IslandAlert: Equatable {
 final class ActivityCenter: ObservableObject {
     static let shared = ActivityCenter()
 
-    enum Compact: Equatable { case alert, meeting, timer, agentWaiting, music, agentWorking }
+    enum Compact: Equatable { case request, alert, meeting, timer, agentWaiting, music, agentWorking }
 
     @Published var nowPlaying: NowPlaying?
     @Published private(set) var pausedAt: Date?
@@ -65,6 +65,7 @@ final class ActivityCenter: ObservableObject {
     // MARK: What the closed island shows
 
     var compact: Compact? {
+        if AgentRequests.shared.current != nil { return .request }
         if alert != nil { return .alert }
         if CalendarWatcher.shared.soon != nil { return .meeting }
         if timerActive { return .timer }
@@ -87,6 +88,7 @@ final class ActivityCenter: ObservableObject {
         case .timer: return .timer
         case .music: return .music
         case .meeting: return .calendar
+        case .request: return .requests
         case .agentWaiting, .agentWorking: return .agents
         case .alert:
             switch alert?.kind {

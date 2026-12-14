@@ -56,34 +56,40 @@ struct AgentsPageView: View {
     }
 
     @ViewBuilder private var hookCard: some View {
+        let on = agents.hooksInstalled && !agents.hooksOutdated
         HStack(spacing: 10) {
-            Image(systemName: agents.hooksInstalled ? "bell.badge.fill" : "bell.badge")
-                .foregroundStyle(agents.hooksInstalled ? .green : .orange)
+            Image(systemName: on ? "hand.raised.fill" : "hand.raised")
+                .foregroundStyle(on ? .green : .orange)
             VStack(alignment: .leading, spacing: 1) {
-                Text(agents.hooksInstalled ? "Instant Claude Code alerts are on"
-                                           : "Get an alert the moment Claude Code needs you")
+                Text(on ? "Approve, answer and reply from the notch is on"
+                        : agents.hooksOutdated ? "Update Perch's Claude Code hooks"
+                                               : "Approve Claude Code requests right from the notch")
                     .font(.system(size: 12, weight: .medium))
-                Text(hookError ?? (agents.hooksInstalled
+                Text(hookError ?? (on
                      ? "Perch's hooks are in ~/.claude/settings.json."
-                     : "Adds 3 hooks to ~/.claude/settings.json. A backup copy is saved first."))
+                     : agents.hooksOutdated ? "They point to an older Perch. Updating keeps your own hooks."
+                                            : "Allow/Deny, questions and replies. Adds hooks to ~/.claude/settings.json; a backup is saved first."))
                     .font(.system(size: 10.5))
                     .foregroundStyle(hookError == nil ? Theme.secondary : .red)
+                    .lineLimit(2)
             }
             Spacer()
-            PillButton(title: agents.hooksInstalled ? "Remove" : "Turn On",
-                       symbol: agents.hooksInstalled ? nil : "bolt.fill",
-                       prominent: !agents.hooksInstalled) {
-                do {
-                    if agents.hooksInstalled { try agents.removeHooks() } else { try agents.installHooks() }
-                    hookError = nil
-                } catch {
-                    hookError = "Couldn't update settings.json: \(error.localizedDescription)"
+            if on {
+                PillButton(title: "Remove") { run { try agents.removeHooks() } }
+            } else {
+                PillButton(title: agents.hooksOutdated ? "Update" : "Turn On", symbol: "bolt.fill", prominent: true) {
+                    run { try agents.installHooks() }
                 }
             }
         }
         .padding(.horizontal, 12)
-        .frame(height: 52)
+        .frame(height: 56)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.surface))
+    }
+
+    private func run(_ action: () throws -> Void) {
+        do { try action(); hookError = nil }
+        catch { hookError = "Couldn't update settings.json: \(error.localizedDescription)" }
     }
 }
 

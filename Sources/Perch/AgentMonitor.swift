@@ -119,7 +119,7 @@ final class AgentMonitor: ObservableObject {
     func setPreview(_ sessions: [AgentSession], hooks: Bool) { self.sessions = sessions; hooksInstalled = hooks }
 
     func start() {
-        hooksInstalled = Self.hooksPresent()
+        refreshHookStatus()
         scan()
         timer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in self?.scan() }
     }
@@ -260,39 +260,83 @@ final class AgentMonitor: ObservableObject {
         if let override = ProcessInfo.processInfo.environment["PERCH_CLAUDE_SETTINGS"] { return URL(fileURLWithPath: override) }
         return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/settings.json")
     }
-    private static let marker = "perch://agent"
+    /// Perch's hooks are recognised by these strings: the current helper and the older perch:// links.
+    private static let markers = ["--hook ", "perch://agent"]
+
+    /// The helper Claude Code runs: this copy of Perch in hook mode.
+    static var helperPath: String {
+        Bundle.main.executableURL?.resolvingSymlinksInPath().path ?? CommandLine.arguments[0]
+    }
 
     private static func hookCommand(_ event: String) -> String {
-        "/usr/bin/open -g \"perch://agent?event=\(event)&project=$(/usr/bin/basename \"${CLAUDE_PROJECT_DIR:-$PWD}\" | /usr/bin/sed 's/ /%20/g')\""
+        "\"\(helperPath)\" --hook \(event)"
     }
 
-    static func hooksPresent() -> Bool {
-        guard let text = try? String(contentsOf: settingsURL, encoding: .utf8) else { return false }
-        return text.contains(marker)
+    /// (Claude Code event, Perch helper event, matcher, timeout in seconds)
+    private static let hookSpecs: [(String, String, String?, Int)] = [
+        ("UserPromptSubmit", "prompt", nil, 5),
+        ("Notification", "notification", nil, 5),
+        ("PermissionRequest", "permission", nil, 600),
+        ("PreToolUse", "question", "AskUserQuestion", 600),
+        ("Stop", "stop", nil, 600),
+    ]
+    private static let allEvents = ["UserPromptSubmit", "Notification", "PermissionRequest", "PreToolUse", "Stop"]
+
+    enum HookStatus { case none, current, outdated }
+
+    static func hookStatus() -> HookStatus {
+        guard let text = try? String(contentsOf: settingsURL, encoding: .utf8) else { return .none }
+        let ours = text.contains("perch://agent") || (text.contains("--hook ") && text.contains("Perch"))
+        guard ours else { return .none }
+        return text.contains(helperPath) && text.contains("--hook permission") && !text.contains("perch://agent")
+            ? .current : .outdated
     }
 
-    /// Adds Perch's hooks to ~/.claude/settings.json (after saving a backup copy). Existing hooks are kept.
+    static func hooksPresent() -> Bool { hookStatus() != .none }
+
+    @Published private(set) var hooksOutdated = false
+
+    func refreshHookStatus() {
+        let status = Self.hookStatus()
+        hooksInstalled = status != .none
+        hooksOutdated = status == .outdated
+    }
+
+    /// Adds Perch's hooks to ~/.claude/settings.json (after saving a backup copy). Existing hooks are kept,
+    /// and older Perch hooks are replaced.
     func installHooks() throws {
         try updateSettings { hooks in
-            for (event, arg) in [("UserPromptSubmit", "working"), ("Notification", "waiting"), ("Stop", "done")] {
-                var list = (hooks[event] as? [[String: Any]]) ?? []
+            for event in Self.allEvents {
+                guard var list = hooks[event] as? [[String: Any]] else { continue }
                 list.removeAll { Self.containsMarker($0) }
-                list.append(["hooks": [["type": "command", "command": Self.hookCommand(arg)]]])
+                hooks[event] = list.isEmpty ? nil : list
+            }
+            for (event, arg, matcher, timeout) in Self.hookSpecs {
+                var list = (hooks[event] as? [[String: Any]]) ?? []
+                var entry: [String: Any] = ["hooks": [["type": "command", "command": Self.hookCommand(arg), "timeout": timeout]]]
+                if let matcher { entry["matcher"] = matcher }
+                list.append(entry)
                 hooks[event] = list
             }
         }
-        hooksInstalled = true
+        refreshHookStatus()
     }
 
     func removeHooks() throws {
         try updateSettings { hooks in
-            for event in ["UserPromptSubmit", "Notification", "Stop"] {
+            for event in Self.allEvents {
                 guard var list = hooks[event] as? [[String: Any]] else { continue }
                 list.removeAll { Self.containsMarker($0) }
                 hooks[event] = list.isEmpty ? nil : list
             }
         }
-        hooksInstalled = false
+        refreshHookStatus()
+    }
+
+    /// Records a state reported by a hook (no alert; the notch card is the alert).
+    func markHook(project: String, state: AgentSession.State) {
+        hookState[project] = (state, Date())
+        scan()
     }
 
     private func updateSettings(_ change: (inout [String: Any]) -> Void) throws {
@@ -314,7 +358,10 @@ final class AgentMonitor: ObservableObject {
     }
 
     private static func containsMarker(_ entry: [String: Any]) -> Bool {
-        ((entry["hooks"] as? [[String: Any]]) ?? []).contains { ($0["command"] as? String)?.contains(marker) == true }
+        ((entry["hooks"] as? [[String: Any]]) ?? []).contains { hook in
+            guard let command = hook["command"] as? String else { return false }
+            return command.contains("perch://agent") || (command.contains("--hook ") && command.contains("Perch"))
+        }
     }
 
     // MARK: Actions

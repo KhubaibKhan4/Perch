@@ -11,6 +11,7 @@ struct CompactActivityView: View {
     @EnvironmentObject var store: AppStore
     @EnvironmentObject var icons: IconLoader
     @AppStorage(Prefs.agentDetails) private var agentDetails = true
+    @EnvironmentObject var requests: AgentRequests
     let kind: ActivityCenter.Compact
 
     var body: some View {
@@ -43,6 +44,8 @@ struct CompactActivityView: View {
                 TimerRing(progress: activity.timerProgress(at: ctx.date), lineWidth: 2.5)
                     .frame(width: 18, height: 18)
             }
+        case .request:
+            if let r = requests.current { RequestWingLeading(request: r) }
         case .alert:
             alertLeading
         case .meeting:
@@ -81,6 +84,8 @@ struct CompactActivityView: View {
                     .foregroundStyle(.orange)
                     .contentTransition(.numericText(countsDown: true))
             }
+        case .request:
+            if let r = requests.current { RequestWingTrailing(request: r) }
         case .alert:
             alertTrailing
         case .meeting:
@@ -306,6 +311,7 @@ extension NotchModel.Page {
         case .agents: "sparkles"
         case .shelf: "tray.full.fill"
         case .clipboard: "doc.on.clipboard"
+        case .requests: "hand.raised.fill"
         case .calendar: "calendar"
         }
     }
@@ -321,6 +327,7 @@ extension NotchModel.Page {
         case .agents: "AI Agents"
         case .shelf: "File Shelf"
         case .clipboard: "Clipboard"
+        case .requests: "Claude needs you"
         case .calendar: "Calendar"
         }
     }

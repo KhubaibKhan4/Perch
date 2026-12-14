@@ -109,6 +109,26 @@ enum Snapshot {
             }),
             ("23-compact-volume", .home, .collapsed, { activity.show(IslandAlert(kind: .volume(0.62, false)), for: 60) }),
             ("24-compact-brightness", .home, .collapsed, { activity.show(IslandAlert(kind: .brightness(0.8)), for: 60) }),
+            ("25-approve", .requests, .open, {
+                activity.dismissAlert()
+                AgentRequests.shared.setPreview([Self.request(.permission(tool: "run a command",
+                    command: "rm -rf node_modules && npm ci", detail: "Reinstall dependencies from the lockfile",
+                    canAlwaysAllow: true)), Self.request(.finished(message: ""))])
+            }),
+            ("26-compact-approve", .home, .collapsed, {}),
+            ("27-question", .requests, .open, {
+                AgentRequests.shared.setPreview([Self.request(.questions([.init(
+                    question: "Which database should the app use?", header: "Database",
+                    options: [.init(label: "Postgres", detail: "Best for many users, needs a server"),
+                              .init(label: "SQLite", detail: "A single file, simplest to ship"),
+                              .init(label: "Keep the JSON files", detail: "No change")],
+                    multiSelect: false)]))])
+            }),
+            ("28-finished", .requests, .open, {
+                AgentRequests.shared.setPreview([Self.request(.finished(message:
+                    "Done. I fixed the redirect loop in Login.swift: the session cookie was set after the redirect, so the guard sent you back to /login. All 42 tests pass."))])
+            }),
+            ("29-compact-reply", .home, .collapsed, {}),
         ]
         for (name, page, mode, setup) in pages {
             setup()
@@ -129,6 +149,7 @@ enum Snapshot {
             .environmentObject(CalendarWatcher.shared)
             .environmentObject(Shelf.shared)
             .environmentObject(ClipboardHistory.shared)
+            .environmentObject(AgentRequests.shared)
             .transaction { $0.animation = nil }
 
             let host = NSHostingView(rootView: root)
@@ -168,5 +189,10 @@ enum Snapshot {
         let c = AgentSession(pid: 13, kind: .codex, cwd: "/Users/me/landing", state: .working, cpu: 20,
                              startedAt: now.addingTimeInterval(-600), stateSince: now)
         return [a, c, b]
+    }
+
+    static func request(_ kind: AgentRequests.Kind) -> AgentRequests.Request {
+        AgentRequests.Request(id: UUID(), kind: kind, agent: .claude, title: "Fix login redirect bug", project: "web-app",
+                              created: Date().addingTimeInterval(-18), deadline: Date().addingTimeInterval(42))
     }
 }
