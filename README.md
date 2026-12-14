@@ -97,6 +97,7 @@ swift build
 .build/out/Products/Debug/Perch --snapshot /tmp/p   # render every UI state to PNGs
 .build/out/Products/Debug/Perch --selftest          # parsing, settings and end-to-end hook tests
 .build/out/Products/Debug/Perch --claude-status     # what Perch reads from recent Claude Code sessions
+build/Perch.app/Contents/MacOS/Perch --install-hooks  # same as Turn On in the Agents tab (--remove-hooks undoes it)
 ```
 
 `--selftest` edits a Claude settings file only when `PERCH_CLAUDE_SETTINGS` points at a scratch file; it never touches your real one.

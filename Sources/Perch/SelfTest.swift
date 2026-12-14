@@ -6,6 +6,19 @@ import Foundation
 enum SelfTest {
     static func runIfRequested() {
         if CommandLine.arguments.contains("--claude-status") { printClaudeStatus() }
+        if CommandLine.arguments.contains("--install-hooks") || CommandLine.arguments.contains("--remove-hooks") {
+            // Same code as the Turn On / Remove buttons in the Agents tab.
+            let install = CommandLine.arguments.contains("--install-hooks")
+            do {
+                if install { try AgentMonitor().installHooks() } else { try AgentMonitor().removeHooks() }
+                print(install ? "Installed Perch's hooks in \(AgentMonitor.settingsURL.path)"
+                              : "Removed Perch's hooks from \(AgentMonitor.settingsURL.path)")
+                exit(0)
+            } catch {
+                print("Failed: \(error.localizedDescription)")
+                exit(1)
+            }
+        }
         guard CommandLine.arguments.contains("--selftest") else { return }
         var failures = 0
         func check(_ ok: Bool, _ name: String) { print(ok ? "PASS" : "FAIL", name); if !ok { failures += 1 } }
