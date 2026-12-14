@@ -1,0 +1,10 @@
+# Swift Package Manager
+.build/
+.swiftpm/
+Package.resolved
+
+# App bundle and local preview renders made by Scripts/build.sh and --snapshot
+build/
+
+# macOS
+.DS_Store
