@@ -107,6 +107,9 @@ final class AppStore: ObservableObject {
 
     func app(_ id: UUID) -> PinnedApp? { apps.first { $0.id == id } }
 
+    /// For renders only: shows these apps without saving them.
+    func setPreview(_ apps: [PinnedApp]) { self.apps = apps }
+
     func isPinned(_ preset: Preset) -> Bool {
         apps.contains { $0.kind == .web && $0.url?.host == preset.host }
     }
