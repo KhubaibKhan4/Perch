@@ -24,7 +24,7 @@ enum Promo {
     }
 
     static let fps = 30.0
-    static let duration = 35.0
+    static let duration = 33.5
 
     // MARK: Entry
 
@@ -65,10 +65,13 @@ enum Promo {
             exit(0)
         }
 
+        // --voice <audio>: mix a voiceover in, starting at 0 s.
+        let voice = args.firstIndex(of: "--voice").flatMap { $0 + 1 < args.count ? URL(fileURLWithPath: args[$0 + 1]) : nil }
+        if let voice, !FileManager.default.fileExists(atPath: voice.path) { print("No such file: \(voice.path)"); exit(1) }
         for format in Format.allCases {
             let url = dir.appendingPathComponent("Perch-\(format.rawValue).mp4")
             let start = Date()
-            guard encode(scene, format: format, to: url) else { exit(1) }
+            guard encode(scene, format: format, to: url, voice: voice) else { exit(1) }
             print("Wrote \(url.path) in \(Int(Date().timeIntervalSince(start))) s")
         }
         exit(0)
@@ -227,7 +230,7 @@ enum Promo {
         return renderer.cgImage
     }
 
-    static func encode(_ scene: Scene, format: Format, to url: URL) -> Bool {
+    static func encode(_ scene: Scene, format: Format, to url: URL, voice: URL? = nil) -> Bool {
         guard let ffmpeg = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"].first(where: FileManager.default.isExecutableFile) else {
             print("ffmpeg not found: brew install ffmpeg")
             return false
@@ -235,9 +238,16 @@ enum Promo {
         let w = Int(format.size.width * 2), h = Int(format.size.height * 2)
         let p = Process()
         p.executableURL = URL(fileURLWithPath: ffmpeg)
-        p.arguments = ["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", "\(w)x\(h)",
-                       "-r", "\(Int(fps))", "-i", "-", "-c:v", "libx264", "-preset", "slow", "-crf", "17",
-                       "-pix_fmt", "yuv420p", "-profile:v", "high", "-movflags", "+faststart", url.path]
+        var a = ["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", "\(w)x\(h)",
+                 "-r", "\(Int(fps))", "-i", "-"]
+        if let voice {
+            // Social platforms play at about -14 LUFS; pad with silence to the end of the video.
+            a += ["-i", voice.path, "-map", "0:v", "-map", "1:a",
+                  "-af", "loudnorm=I=-14:TP=-1.5:LRA=11,apad", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-shortest"]
+        }
+        a += ["-c:v", "libx264", "-preset", "slow", "-crf", "17", "-pix_fmt", "yuv420p", "-profile:v", "high",
+              "-movflags", "+faststart", url.path]
+        p.arguments = a
         let pipe = Pipe()
         p.standardInput = pipe
         do { try p.run() } catch { print("ffmpeg: \(error)"); return false }
@@ -281,29 +291,29 @@ extension Promo {
 
         /// The island goes to `state` at `t`.
         let beats: [(t: Double, state: String)] = [
-            (0, "plain"), (4.5, "live1"), (8.4, "approve"), (12.0, "live2"), (14.6, "live3"),
-            (17.0, "question"), (19.0, "finished"), (21.0, "clipboard"), (23.0, "home"),
-            (25.0, "meeting"), (26.0, "volume"), (26.8, "none"), (27.6, "plain"), (28.5, "live3"),
+            // Timed to the voiceover (Perch Promo/voiceover.mp3): each change lands on its line.
+            (0, "plain"), (5.2, "live1"), (9.55, "approve"), (13.75, "live2"), (17.4, "live3"),
+            (20.0, "question"), (21.35, "finished"), (22.95, "clipboard"), (24.45, "home"),
+            (25.3, "meeting"), (25.95, "volume"), (26.35, "none"), (26.75, "plain"), (27.75, "live3"),
         ]
         static let morph = 0.55
 
         let captions: [Caption] = [
-            .init(start: 0.25, end: 2.2, title: "Claude Code keeps stopping to ask for permission"),
-            .init(start: 2.2, end: 4.3, title: "…so you keep switching windows."),
-            .init(start: 4.6, end: 8.25, title: "Meet Perch", sub: "A Dynamic Island for your Mac's notch", accent: true),
-            .init(start: 8.4, end: 12.0, title: "Approve Claude from the notch", sub: "See exactly what it wants to run. Allow or Deny."),
-            .init(start: 12.0, end: 16.9, title: "No window switching.\nClaude keeps going.", sub: "Live task name and progress, always in view."),
-            .init(start: 17.0, end: 19.0, title: "Answer its questions"),
-            .init(start: 19.0, end: 21.0, title: "Reply when it's done"),
-            .init(start: 21.0, end: 23.0, title: "Clipboard history", sub: "⌃⌥V from anywhere"),
-            .init(start: 23.0, end: 25.0, title: "Your apps, one click away"),
-            .init(start: 25.0, end: 26.8, title: "Meetings, volume and more"),
-            .init(start: 26.9, end: 30.9, title: "No notch? Perch adds one.", sub: "Any Mac with macOS 14 or later"),
+            .init(start: 0.05, end: 2.85, title: "Claude Code keeps stopping to ask for permission"),
+            .init(start: 2.95, end: 5.05, title: "…so you keep switching windows."),
+            .init(start: 5.2, end: 9.45, title: "Meet Perch", sub: "Your Mac's notch, now a Dynamic Island", accent: true),
+            .init(start: 9.55, end: 14.75, title: "Approve Claude from the notch", sub: "See exactly what it wants to run."),
+            .init(start: 14.85, end: 19.9, title: "No window switching.\nClaude keeps going.", sub: "Its progress, always in view."),
+            .init(start: 20.0, end: 21.3, title: "Answer its questions"),
+            .init(start: 21.35, end: 22.85, title: "Reply when it's done"),
+            .init(start: 22.95, end: 24.4, title: "Clipboard history", sub: "⌃⌥V from anywhere"),
+            .init(start: 24.45, end: 26.3, title: "Your apps, meetings and more"),
+            .init(start: 26.7, end: 29.0, title: "No notch? Perch adds one.", sub: "Any Mac with macOS 14 or later"),
         ]
 
         // Cursor: comes in, clicks Allow, leaves.
-        static let cursorIn = 9.9, cursorAt = 11.25, click = 11.5, cursorOut = 12.2
-        static let outro = 31.0
+        static let cursorIn = 11.2, cursorAt = 12.9, click = 13.35, cursorOut = 13.95
+        static let outro = 29.15
 
         func island(_ name: String) -> Island { islands[name] ?? islands["plain"]! }
 
@@ -324,11 +334,11 @@ extension Promo {
         /// Camera zoom: wide on the desktop first, then follows the island.
         func zoom(at t: Double, in r: CGRect) -> Double {
             let wide = max(0.36, r.height / 982 + 0.01)
-            if t < 4.3 { return wide }
+            if t < 5.0 { return wide }
             let (from, to, p) = islandState(at: t)
             let target = fit(to, in: r)
             var k: Double
-            if t < 5.4 { k = lerp(wide, target, ease((t - 4.3) / 1.1)) }
+            if t < 6.1 { k = lerp(wide, target, ease((t - 5.0) / 1.1)) }
             else if let from {
                 let start = (from.image == nil && to.image == nil) ? target : fit(from, in: r)
                 k = lerp(start, target, ease(p / 1.1))
@@ -424,7 +434,7 @@ private struct PromoFrame: View {
     }
 
     var wallpaper: some View {
-        let second = clamp((t - 26.9) / 0.5)
+        let second = clamp((t - 26.35) / 0.4)
         return ZStack {
             ZStack {
                 LinearGradient(colors: [Color(red: 0.10, green: 0.13, blue: 0.36), Color(red: 0.36, green: 0.18, blue: 0.52),
@@ -465,15 +475,15 @@ private struct PromoFrame: View {
     // MARK: Windows (opening scene)
 
     var windows: some View {
-        let browser = 1 - clamp((t - 4.2) / 0.6)
-        let browserFront = (t >= 2.45 && t < 3.0) || (t >= 3.5 && t < 4.6)
+        let browser = 1 - clamp((t - 4.9) / 0.6)
+        let browserFront = (t >= 3.25 && t < 3.85) || (t >= 4.35 && t < 5.3)
         return ZStack(alignment: .topLeading) {
             browserWindow.offset(x: 470, y: 150).zIndex(browserFront ? 2 : 1).opacity(browser)
             // After the opening it steps back into a smaller window, so it stays whole when the camera zooms in.
             terminalWindow
-                .scaleEffect(lerp(1, 0.52, ease((t - 4.3) / 1.0)), anchor: .top)
-                .offset(x: 306, y: lerp(96, 118, ease((t - 4.3) / 1.0)))
-                .opacity(lerp(1, 0.92, ease((t - 4.3) / 1.0)))
+                .scaleEffect(lerp(1, 0.52, ease((t - 5.0) / 1.0)), anchor: .top)
+                .offset(x: 306, y: lerp(96, 118, ease((t - 5.0) / 1.0)))
+                .opacity(lerp(1, 0.92, ease((t - 5.0) / 1.0)))
                 .zIndex(browserFront ? 1 : 2)
         }
         .frame(width: Self.screenSize.width, height: Self.screenSize.height, alignment: .topLeading)
@@ -504,7 +514,7 @@ private struct PromoFrame: View {
                 Text("> fix the login redirect bug").foregroundStyle(.white.opacity(0.55))
                 Text("⏺ ").foregroundColor(orange) + Text("Found it: the session cookie is set after the redirect.")
                 Text("⏺ ").foregroundColor(orange) + Text("Update(Login.swift) ").bold() + Text("✓").foregroundColor(.green)
-                if t >= 12.0 { terminalAfterAllow(orange) } else { terminalPrompt(orange, blink: blink) }
+                if t >= 13.75 { terminalAfterAllow(orange) } else { terminalPrompt(orange, blink: blink) }
             }
             .font(mono)
             .foregroundStyle(.white.opacity(0.92))
@@ -520,9 +530,9 @@ private struct PromoFrame: View {
     @ViewBuilder func terminalAfterAllow(_ orange: Color) -> some View {
         Text("⏺ ").foregroundColor(orange) + Text("Bash(rm -rf node_modules && npm ci) ").bold() + Text("✓").foregroundColor(.green)
         Text("  added 812 packages in 9s").foregroundStyle(.white.opacity(0.5))
-        if t >= 14.6 {
+        if t >= 17.4 {
             Text("⏺ ").foregroundColor(orange) + Text("Bash(npm test)").bold()
-            Text(t >= 16.4 ? "  ✓ 42 passed" : "  Running 42 tests…").foregroundStyle(t >= 16.4 ? Color.green : .white.opacity(0.5))
+            Text(t >= 19.0 ? "  ✓ 42 passed" : "  Running 42 tests…").foregroundStyle(t >= 19.0 ? Color.green : .white.opacity(0.5))
         }
     }
 
@@ -680,7 +690,7 @@ private struct PromoFrame: View {
 
     /// Small brand line, after the opening.
     var brand: some View {
-        let o = clamp((t - 4.6) / 0.5) * (1 - clamp((t - Promo.Scene.outro) / 0.4))
+        let o = clamp((t - 5.2) / 0.5) * (1 - clamp((t - Promo.Scene.outro) / 0.4))
         return Group {
             if format == .vertical {
                 VStack(spacing: 8) {
@@ -724,9 +734,9 @@ private struct PromoFrame: View {
                     .padding(.horizontal, 20).padding(.vertical, 10)
                     .background(Capsule().fill(LinearGradient(colors: [Color(red: 0.55, green: 0.45, blue: 0.98), Color(red: 0.92, green: 0.50, blue: 0.72)],
                                                               startPoint: .leading, endPoint: .trailing)))
-                    .padding(.top, 8).opacity(line(0.8))
+                    .padding(.top, 8).opacity(line(0.8)).scaleEffect(0.9 + 0.1 * spring((t - o - 0.8) / 0.6))
                 Text("github.com/KhubaibKhan4/Perch").font(.system(size: 15, weight: .medium, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.6)).opacity(line(1.0))
+                    .foregroundStyle(.white.opacity(0.75)).opacity(line(2.0))
             }
         }
         .frame(width: format.size.width, height: format.size.height)

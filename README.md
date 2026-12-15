@@ -103,7 +103,7 @@ Drag files onto the notch to park them, then drag them out into any app or AirDr
 ```bash
 ./Scripts/build.sh          # universal release build → build/Perch.app
 ./Scripts/make-dmg.sh       # build + pack an installer → build/Perch-<version>.dmg
-.build/out/Products/Release/Perch --promo build/promo   # 35 s promo video, square + vertical (needs ffmpeg)
+.build/out/Products/Release/Perch --promo build/promo [--voice vo.mp3]   # promo video, square + vertical (needs ffmpeg)
 open build/Perch.app
 ```
 
