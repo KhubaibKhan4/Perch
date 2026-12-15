@@ -6,6 +6,20 @@ Macs without a notch get a virtual one.
 
 ![Home](docs/screenshots/home.png)
 
+## Install
+
+1. Download **Perch-x.y.z.dmg** from the [latest release](https://github.com/KhubaibKhan4/Perch/releases/latest).
+2. Open it and drag **Perch** onto **Applications**.
+3. Open Perch from Applications. It lives in the notch; press **⌃⌥Space** to open it.
+
+This early build isn't notarized by Apple yet, so the first time macOS may say it can't check Perch for malware. Open **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to Perch, then open it again. Or run this once in Terminal:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Perch.app
+```
+
+Needs macOS 14 or later, on Apple Silicon or Intel.
+
 ## Features
 
 ### Apps in the notch
@@ -88,6 +102,7 @@ Drag files onto the notch to park them, then drag them out into any app or AirDr
 
 ```bash
 ./Scripts/build.sh          # universal release build → build/Perch.app
+./Scripts/make-dmg.sh       # build + pack an installer → build/Perch-<version>.dmg
 open build/Perch.app
 ```
 
@@ -140,7 +155,7 @@ Sources/Perch/
   WebPool.swift, AppStore.swift     web views, pinned apps, icons
   Snapshot.swift, SelfTest.swift    developer tools
 Resources/                          Info.plist, AppIcon.icns
-Scripts/                            build.sh, make-icon.swift
+Scripts/                            build.sh, make-dmg.sh, make-icon.swift
 ```
 
 ## Known limits
