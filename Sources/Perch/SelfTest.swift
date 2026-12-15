@@ -265,6 +265,72 @@ enum SelfTest {
         proc.terminate()
         check(spin(until: { requests.current == nil }), "hooks: card removed when Claude stops waiting")
 
+        // 7b. Answered in the terminal / Claude app → card closes from the session log
+        let log = NSTemporaryDirectory() + "perch-test-\(getpid()).jsonl"
+        func line(_ obj: [String: Any]) -> String {
+            String(data: try! JSONSerialization.data(withJSONObject: obj), encoding: .utf8)! + "\n"
+        }
+        func toolUse(_ id: String, _ input: [String: Any]) -> String {
+            line(["type": "assistant", "message": ["role": "assistant", "stop_reason": "tool_use",
+                                                   "content": [["type": "tool_use", "id": id, "name": "Bash", "input": input]]]])
+        }
+        func toolResult(_ id: String) -> String {
+            line(["type": "user", "message": ["role": "user", "content": [["type": "tool_result", "tool_use_id": id, "content": "ok"]]]])
+        }
+        func append(_ s: String) {
+            let fh = FileHandle(forWritingAtPath: log)!
+            fh.seekToEndOfFile(); fh.write(Data(s.utf8)); try? fh.close()
+        }
+        let input = payload["tool_input"] as! [String: Any]
+        // An earlier run of the same command, already finished, then the one now waiting.
+        try? (toolUse("toolu_old", input) + toolResult("toolu_old") + toolUse("toolu_new", input))
+            .write(toFile: log, atomically: true, encoding: .utf8)
+        var logged = payload
+        logged["transcript_path"] = log
+        (_, wait) = runHelper("permission", logged)
+        _ = spin(until: { requests.current != nil })
+        for _ in 0..<3 { requests.checkAnsweredElsewhere() }
+        check(requests.current != nil, "hooks: an earlier identical command doesn't close the card")
+        append(toolResult("toolu_new").prefix(20).description) // half-written line
+        requests.checkAnsweredElsewhere()
+        check(requests.current != nil, "hooks: a half-written log line is ignored")
+        append(String(toolResult("toolu_new").dropFirst(20)))
+        out = wait()
+        check(out?.isEmpty == true && spin(until: { requests.current == nil }, timeout: 3),
+              "hooks: answered elsewhere → card closes, no decision sent")
+
+        // The turn ended without the call (denied in the app or interrupted).
+        try? toolUse("toolu_x", input).write(toFile: log, atomically: true, encoding: .utf8)
+        (_, wait) = runHelper("permission", logged)
+        _ = spin(until: { requests.current != nil })
+        append(line(["type": "assistant", "message": ["role": "assistant", "stop_reason": "end_turn",
+                                                       "content": [["type": "text", "text": "OK, I won't."]]]]))
+        out = wait()
+        check(out?.isEmpty == true && spin(until: { requests.current == nil }, timeout: 3), "hooks: turn ended → card closes")
+
+        // Claude gives the tool call's id directly.
+        try? "".write(toFile: log, atomically: true, encoding: .utf8)
+        var withID = logged
+        withID["tool_use_id"] = "toolu_direct"
+        (_, wait) = runHelper("permission", withID)
+        _ = spin(until: { requests.current != nil })
+        append(toolResult("toolu_direct"))
+        out = wait()
+        check(out?.isEmpty == true && spin(until: { requests.current == nil }, timeout: 3), "hooks: tool_use_id from the hook is used")
+
+        // You typed a new message to that session → its finished card closes.
+        UserDefaults.standard.set(12.0, forKey: Prefs.replyWindow)
+        (_, wait) = runHelper("stop", stop)
+        _ = spin(until: { requests.current != nil })
+        var prompt = base
+        prompt["hook_event_name"] = "UserPromptSubmit"
+        prompt["prompt"] = "something else"
+        let (_, promptWait) = runHelper("prompt", prompt)
+        _ = promptWait()
+        out = wait()
+        check(out?.isEmpty == true && spin(until: { requests.current == nil }), "hooks: new message → that session's card closes")
+        try? FileManager.default.removeItem(atPath: log)
+
         // 8. Perch not running → helper says nothing, quickly
         HookServer.shared.stop()
         let start = Date()

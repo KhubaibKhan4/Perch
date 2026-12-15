@@ -35,6 +35,8 @@ Turn it on once in the Agents tab (**Turn On**), and Claude Code stops interrupt
 - **Questions**: when Claude asks a multiple-choice question, pick an answer (⌘1–9) or type your own.
 - **Reply**: when Claude finishes, read its last message and send a follow-up so it keeps going.
 - If you don't answer in time (30 s, 1 min or 5 min), Claude asks in its own window as usual, and the same happens if Perch isn't running.
+- Answer wherever is closest: if you approve in the terminal or the Claude app instead (or auto mode decides), the card closes by itself. Requests that settle within a second never show a card at all.
+- Works with Claude Code in the terminal and in the Claude desktop app's Code tab. A log of cards opening and closing is kept in `~/Library/Application Support/Perch/activity.log`.
 
 | Allow / Deny | Beside the notch |
 |---|---|

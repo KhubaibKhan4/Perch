@@ -40,6 +40,8 @@ final class AgentRequests: ObservableObject {
     private var responders: [UUID: ([String: Any]?) -> Void] = [:]
     private var payloads: [UUID: [String: Any]] = [:]
     private var timer: Timer?
+    private let elsewhere = AnsweredElsewhere()
+    private var ticks = 0
 
     var enabled: Bool { UserDefaults.standard.bool(forKey: Prefs.approveInNotch) }
     var waitSeconds: TimeInterval { max(UserDefaults.standard.double(forKey: Prefs.approvalWait), 10) }
@@ -64,6 +66,10 @@ final class AgentRequests: ObservableObject {
 
         switch event {
         case "prompt":
+            // You typed to that session yourself, so any card for it is out of date.
+            if let session = req["session_id"] as? String {
+                for r in queue where payloads[r.id]?["session_id"] as? String == session { drop(r.id, respond: true) }
+            }
             monitor.handleHook(event: "working", project: project)
             respond(nil)
 
@@ -116,6 +122,26 @@ final class AgentRequests: ObservableObject {
                               created: Date(), deadline: deadline)
         responders[id] = respond
         payloads[id] = req
+        if case .finished = kind {} else { elsewhere.watch(id, request: req) }
+        if !headless { Self.note("opened \(req["perch_event"] as? String ?? "?") \(req["tool_name"] as? String ?? "")") }
+        // Auto mode or an allow rule often settles a permission within a moment: don't flash a card for those.
+        if case .permission = kind, !headless, Self.showDelay > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.showDelay) { [weak self] in
+                guard let self, self.responders[id] != nil else { return }
+                self.checkAnsweredElsewhere()
+                guard self.responders[id] != nil else { return }
+                self.show(request)
+            }
+            return
+        }
+        show(request)
+    }
+
+    /// How long a permission waits, unseen, for Claude to settle it on its own.
+    static let showDelay: TimeInterval = 1.0
+
+    private func show(_ request: Request) {
+        let kind = request.kind, project = request.project
         withAnimation(Theme.spring) { queue.append(request) }
         if case .finished = kind {} else {
             AgentMonitor.shared.markHook(project: project, state: .waiting)
@@ -184,17 +210,25 @@ final class AgentRequests: ObservableObject {
 
     private func finish(_ id: UUID, with response: [String: Any]?, state: AgentSession.State) {
         let project = queue.first { $0.id == id }?.project
+        if !headless, responders[id] != nil { Self.note(response == nil ? "closed: handed back to Claude" : "closed: answered in Perch") }
         responders.removeValue(forKey: id)?(response)
         payloads[id] = nil
+        elsewhere.forget(id)
         withAnimation(Theme.spring) { queue.removeAll { $0.id == id } }
         if let project { AgentMonitor.shared.markHook(project: project, state: state) }
         afterChange()
     }
 
-    /// Claude stopped waiting (answered in the terminal, hook timed out, session closed).
-    private func drop(_ id: UUID) {
-        responders[id] = nil
+    /// Claude stopped waiting (answered in the terminal or app, hook timed out, session closed).
+    /// respond: also close the helper, which Claude may still be running.
+    private func drop(_ id: UUID, respond: Bool = false) {
+        let project = queue.first { $0.id == id }?.project
+        let responder = responders.removeValue(forKey: id)
+        if !headless, !respond, responder != nil { Self.note("closed: Claude stopped waiting") }
+        if respond { responder?(nil) }
         payloads[id] = nil
+        elsewhere.forget(id)
+        if respond, let project { AgentMonitor.shared.markHook(project: project, state: .working) }
         withAnimation(Theme.spring) { queue.removeAll { $0.id == id } }
         afterChange()
     }
@@ -211,12 +245,32 @@ final class AgentRequests: ObservableObject {
 
     private func tick() {
         let now = Date()
+        ticks += 1
+        if !elsewhere.isEmpty { checkAnsweredElsewhere() }
         for r in queue where !r.composing {
             if let d = r.deadline, d <= now { release(r.id) }
         }
         // Keep finished cards from outliving Claude's hook timeout (10 min).
         for r in queue where now.timeIntervalSince(r.created) > 540 { release(r.id) }
         if !queue.isEmpty { objectWillChange.send() } // countdowns
+    }
+
+    /// Closes cards whose tool call Claude has already run or skipped.
+    func checkAnsweredElsewhere() {
+        for id in elsewhere.poll() where responders[id] != nil {
+            if !headless { Self.note("closed: answered in Claude") }
+            drop(id, respond: true)
+        }
+    }
+
+    /// A short record of cards opening and closing, kept in Perch's support folder for troubleshooting.
+    static let activityLog = (HookBridge.socketPath as NSString).deletingLastPathComponent + "/activity.log"
+    static func note(_ text: String) {
+        let line = ISO8601DateFormatter().string(from: Date()) + " " + text + "\n"
+        let url = URL(fileURLWithPath: activityLog)
+        var lines = ((try? String(contentsOf: url, encoding: .utf8)) ?? "").split(separator: "\n", omittingEmptySubsequences: true)
+        lines = lines.suffix(199)
+        try? (lines.joined(separator: "\n") + (lines.isEmpty ? "" : "\n") + line).write(to: url, atomically: true, encoding: .utf8)
     }
 
     /// For renders only.
