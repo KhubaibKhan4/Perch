@@ -63,6 +63,11 @@ enum Promo {
 
         let scene = Scene(islands: captureIslands())
 
+        if args.contains("--thumbnails") {
+            writeThumbnails(scene, to: dir)
+            exit(0)
+        }
+
         if let s = args.firstIndex(of: "--stills"), s + 1 < args.count {
             let times = args[s + 1].split(separator: ",").compactMap { Double($0) }
             for format in Format.allCases {
@@ -757,6 +762,169 @@ private struct PromoFrame: View {
             }
         }
         .frame(width: format.size.width, height: format.size.height)
+    }
+}
+
+// MARK: - YouTube thumbnails (1280 × 720), three variants for A/B testing
+
+extension Promo {
+    static func writeThumbnails(_ scene: Scene, to dir: URL) {
+        func save<V: View>(_ view: V, scale: CGFloat, _ name: String) {
+            let r = ImageRenderer(content: view)
+            r.scale = scale
+            guard let cg = r.cgImage else { print("Couldn't render \(name)"); return }
+            try? NSBitmapImageRep(cgImage: cg).representation(using: .jpeg, properties: [.compressionFactor: 0.9])?
+                .write(to: dir.appendingPathComponent(name))
+            print("Wrote \(name) (\(cg.width)×\(cg.height))")
+        }
+        // A: the video's own frame at the Allow card.
+        save(PromoFrame(scene: scene, format: .landscape, t: 10.6), scale: 1280 / 960, "thumbnail-A-product.jpg")
+        // B: the problem and the payoff, in big type.
+        save(ThumbAllow(scene: scene), scale: 2, "thumbnail-B-allow.jpg")
+        // C: curiosity, the notch itself.
+        save(ThumbNotch(scene: scene), scale: 2, "thumbnail-C-notch.jpg")
+    }
+}
+
+private enum Thumb {
+    static let gradient = LinearGradient(colors: [Color(red: 0.66, green: 0.55, blue: 1.0), Color(red: 1.0, green: 0.55, blue: 0.75)],
+                                         startPoint: .leading, endPoint: .trailing)
+    static let yellow = Color(red: 1.0, green: 0.85, blue: 0.2)
+
+    static var background: some View {
+        ZStack {
+            Color(red: 0.035, green: 0.035, blue: 0.06)
+            RadialGradient(colors: [Color(red: 0.45, green: 0.28, blue: 0.9).opacity(0.5), .clear],
+                           center: UnitPoint(x: 0.5, y: 0.75), startRadius: 0, endRadius: 380)
+        }
+        .frame(width: 640, height: 360)
+    }
+
+    static var wallpaper: some View {
+        ZStack(alignment: .top) {
+            LinearGradient(colors: [Color(red: 0.10, green: 0.13, blue: 0.36), Color(red: 0.36, green: 0.18, blue: 0.52),
+                                    Color(red: 0.93, green: 0.52, blue: 0.40)], startPoint: .top, endPoint: .bottom)
+            Color.black.opacity(0.3).frame(height: 22)
+        }
+    }
+
+    static var badge: some View {
+        HStack(spacing: 7) {
+            if let icon = PromoFrame.icon { Image(nsImage: icon).resizable().frame(width: 26, height: 26) }
+            Text("Perch").font(.system(size: 19, weight: .heavy)).foregroundStyle(.white)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 6)
+        .background(Capsule().fill(Color.black.opacity(0.55)))
+    }
+}
+
+/// "Claude asks. You click Allow." over the real permission card.
+private struct ThumbAllow: View {
+    let scene: Promo.Scene
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            Thumb.background
+            VStack(spacing: -6) {
+                Text("Claude asks.").foregroundStyle(.white)
+                Text("You click Allow.").foregroundStyle(Thumb.gradient)
+            }
+            .font(.system(size: 52, weight: .heavy))
+            .shadow(color: .black.opacity(0.4), radius: 8, y: 3)
+            .padding(.top, 16)
+            screen.offset(y: 150)
+            Thumb.badge.frame(width: 640, height: 360, alignment: .bottomLeading).offset(x: 14, y: -12)  // bottom-right is where YouTube shows the length
+        }
+        .frame(width: 640, height: 360)
+        .clipped()
+    }
+
+    @ViewBuilder var screen: some View {
+        if let card = scene.islands["approve"], let image = card.image {
+            let k = 560 / card.shape.width
+            ZStack(alignment: .top) {
+                Thumb.wallpaper
+                ZStack(alignment: .top) {
+                    Image(nsImage: image).frame(width: card.canvas.width, height: card.canvas.height)
+                    if let r = scene.allow {
+                        // A ring around Allow, and the pointer on it.
+                        ZStack(alignment: .topLeading) {
+                            RoundedRectangle(cornerRadius: (r.height + 16) / 2)
+                                .strokeBorder(Thumb.yellow, lineWidth: 5)
+                                .frame(width: r.width + 16, height: r.height + 16)
+                                .offset(x: r.minX - 8, y: r.minY - 8)
+                            CursorArrow().fill(Color.black)
+                                .overlay(CursorArrow().stroke(Color.white, lineWidth: 3))
+                                .frame(width: 40, height: 58)
+                                .offset(x: r.midX + 6, y: r.midY)
+                        }
+                        .frame(width: card.canvas.width, height: card.canvas.height, alignment: .topLeading)
+                    }
+                }
+                .scaleEffect(k, anchor: .top)
+                .frame(width: 600, alignment: .top)
+            }
+            .frame(width: 600, height: 240, alignment: .top)
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.white.opacity(0.15), lineWidth: 1))
+        }
+    }
+}
+
+/// "I turned my notch into a Dynamic Island", with the live island up top.
+private struct ThumbNotch: View {
+    let scene: Promo.Scene
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            Thumb.background
+            screen.offset(y: 14)
+            arrow
+            VStack(spacing: -4) {
+                Text("I turned my notch into").font(.system(size: 34, weight: .heavy)).foregroundStyle(.white)
+                Text("a Dynamic Island").font(.system(size: 58, weight: .heavy)).foregroundStyle(Thumb.gradient)
+            }
+            .shadow(color: .black.opacity(0.4), radius: 8, y: 3)
+            .offset(y: 196)
+            Thumb.badge.frame(width: 640, height: 360, alignment: .bottomLeading).offset(x: 14, y: -12)  // bottom-right is where YouTube shows the length
+        }
+        .frame(width: 640, height: 360)
+        .clipped()
+    }
+
+    @ViewBuilder var screen: some View {
+        if let island = scene.islands["live3"], let image = island.image {
+            let k = 590 / island.shape.width
+            ZStack(alignment: .top) {
+                Thumb.wallpaper
+                RadialGradient(colors: [Color.white.opacity(0.25), .clear], center: .top, startRadius: 0, endRadius: 260)
+                Image(nsImage: image).frame(width: island.canvas.width, height: island.canvas.height)
+                    .scaleEffect(k, anchor: .top)
+                    .frame(width: 610, alignment: .top)
+            }
+            .frame(width: 610, height: 120, alignment: .top)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(0.15), lineWidth: 1))
+        }
+    }
+
+    /// Hand-drawn-style arrow from the headline up to the island.
+    var arrow: some View {
+        ZStack {
+            Path { p in
+                p.move(to: CGPoint(x: 470, y: 198))
+                p.addQuadCurve(to: CGPoint(x: 430, y: 74), control: CGPoint(x: 500, y: 120))
+            }
+            .stroke(Thumb.yellow, style: StrokeStyle(lineWidth: 6, lineCap: .round))
+            Path { p in
+                p.move(to: CGPoint(x: 412, y: 92))
+                p.addLine(to: CGPoint(x: 430, y: 72))
+                p.addLine(to: CGPoint(x: 449, y: 90))
+            }
+            .stroke(Thumb.yellow, style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round))
+        }
+        .frame(width: 640, height: 360)
+        .shadow(color: .black.opacity(0.4), radius: 4, y: 2)
     }
 }
 
