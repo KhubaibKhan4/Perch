@@ -14,13 +14,29 @@ enum Promo {
     }
 
     enum Format: String, CaseIterable {
-        case square, vertical
-        var size: CGSize { self == .square ? CGSize(width: 540, height: 540) : CGSize(width: 540, height: 960) }
+        case square, vertical, landscape
+        var size: CGSize {
+            switch self {
+            case .square: CGSize(width: 540, height: 540)
+            case .vertical: CGSize(width: 540, height: 960)
+            case .landscape: CGSize(width: 960, height: 540)   // 16:9, for YouTube
+            }
+        }
         /// Where the Mac screen shows.
         var screen: CGRect {
-            self == .square ? CGRect(x: 16, y: 16, width: 508, height: 336) : CGRect(x: 16, y: 210, width: 508, height: 470)
+            switch self {
+            case .square: CGRect(x: 16, y: 16, width: 508, height: 336)
+            case .vertical: CGRect(x: 16, y: 210, width: 508, height: 470)
+            case .landscape: CGRect(x: 110, y: 20, width: 740, height: 360)
+            }
         }
-        var captionCenter: CGFloat { self == .square ? 438 : 775 }
+        var captionCenter: CGFloat {
+            switch self {
+            case .square: 438
+            case .vertical: 775
+            case .landscape: 445
+            }
+        }
     }
 
     static let fps = 30.0
@@ -333,7 +349,7 @@ extension Promo {
 
         /// Camera zoom: wide on the desktop first, then follows the island.
         func zoom(at t: Double, in r: CGRect) -> Double {
-            let wide = max(0.36, r.height / 982 + 0.01)
+            let wide = max(0.36, r.height / 982 + 0.01, r.width / 1512 + 0.01)  // wallpaper always fills the frame
             if t < 5.0 { return wide }
             let (from, to, p) = islandState(at: t)
             let target = fit(to, in: r)
@@ -681,7 +697,8 @@ private struct PromoFrame: View {
                 .foregroundStyle(LinearGradient(colors: [Color(red: 0.62, green: 0.50, blue: 1.0), Color(red: 0.95, green: 0.52, blue: 0.72)],
                                                 startPoint: .leading, endPoint: .trailing))
         } else {
-            Text(c.title).font(font).foregroundStyle(.white)
+            // Wide frames have room for one line.
+            Text(format == .landscape ? c.title.replacingOccurrences(of: "\n", with: " ") : c.title).font(font).foregroundStyle(.white)
         }
     }
 
@@ -706,7 +723,7 @@ private struct PromoFrame: View {
                     if let icon = Self.icon { Image(nsImage: icon).resizable().frame(width: 20, height: 20) }
                     Text("Perch for macOS").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
                 }
-                .position(x: format.size.width / 2, y: 514)
+                .position(x: format.size.width / 2, y: format.size.height - 25)
             }
         }
         .opacity(o)
