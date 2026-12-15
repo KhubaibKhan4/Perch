@@ -14,6 +14,7 @@ rm -rf "$STAGE" "$DMG"
 mkdir -p "$STAGE"
 ditto build/Perch.app "$STAGE/Perch.app"
 ln -s /Applications "$STAGE/Applications"
+cp LICENSE "$STAGE/License.txt"
 cat > "$STAGE/How to open Perch.txt" <<'EOF'
 Installing Perch
 

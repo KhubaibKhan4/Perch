@@ -169,3 +169,8 @@ Scripts/                            build.sh, make-dmg.sh, make-icon.swift
 - More agents' live progress (Codex, Gemini CLI session logs)
 - Reply to an idle Claude session at any time (not only right after it finishes)
 - Claude plan usage meter
+
+## License
+Copyright © 2026 Muhammad Khubaib Imtiaz. **All rights reserved.**
+
+You're welcome to download the official builds from [Releases](https://github.com/KhubaibKhan4/Perch/releases) and use them on your own Macs, and to read the source here. Copying, modifying, redistributing or selling Perch or its code needs written permission. See [LICENSE](LICENSE) for the full terms.
