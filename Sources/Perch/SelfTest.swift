@@ -291,10 +291,11 @@ enum SelfTest {
         _ = spin(until: { requests.current != nil })
         for _ in 0..<3 { requests.checkAnsweredElsewhere() }
         check(requests.current != nil, "hooks: an earlier identical command doesn't close the card")
-        append(toolResult("toolu_new").prefix(20).description) // half-written line
+        let result = toolResult("toolu_new")   // one string: key order can differ between two encodings
+        append(String(result.prefix(20)))       // half-written line
         requests.checkAnsweredElsewhere()
         check(requests.current != nil, "hooks: a half-written log line is ignored")
-        append(String(toolResult("toolu_new").dropFirst(20)))
+        append(String(result.dropFirst(20)))
         out = wait()
         check(out?.isEmpty == true && spin(until: { requests.current == nil }, timeout: 3),
               "hooks: answered elsewhere → card closes, no decision sent")

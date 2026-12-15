@@ -257,7 +257,8 @@ final class AgentRequests: ObservableObject {
 
     /// Closes cards whose tool call Claude has already run or skipped.
     func checkAnsweredElsewhere() {
-        for id in elsewhere.poll() where responders[id] != nil {
+        let polled = elsewhere.poll()
+        for id in polled where responders[id] != nil {
             if !headless { Self.note("closed: answered in Claude") }
             drop(id, respond: true)
         }
