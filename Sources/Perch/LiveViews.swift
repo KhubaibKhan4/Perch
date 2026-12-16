@@ -239,7 +239,21 @@ struct ArtworkView: View {
 }
 
 /// Animated equalizer bars, like the iPhone's Now Playing indicator.
+/// While music plays they run in Core Animation (no SwiftUI redraw per frame); paused, or in renders, they're still.
 struct Waveform: View {
+    let isPlaying: Bool
+    var color: Color = .white
+
+    var body: some View {
+        if isPlaying && !LayerAnimations.stillFrames {
+            LayerWaveform(color: color)
+        } else {
+            StillWaveform(isPlaying: isPlaying, color: color)
+        }
+    }
+}
+
+private struct StillWaveform: View {
     let isPlaying: Bool
     var color: Color = .white
     private let bars = 4

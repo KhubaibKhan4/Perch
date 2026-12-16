@@ -54,6 +54,12 @@ enum SelfTest {
             check(ringOK, "working glow: sized ring that breathes")
             let spinOK = spinner?.bounds.width == 12 && spinner?.arc.path != nil && spinner?.arc.animation(forKey: "spin") != nil
             check(spinOK, "working spinner: 12pt arc that spins")
+            let wave = NSHostingView(rootView: Waveform(isPlaying: true).frame(width: 22, height: 14))
+            window.contentView = wave
+            wave.layoutSubtreeIfNeeded()
+            let bars = find(LayerWaveform.BarsView.self, in: wave)?.layer?.sublayers ?? []
+            check(bars.count == 4 && bars.allSatisfy { $0.animation(forKey: "bounce") != nil && $0.bounds.height == 14 },
+                  "music bars: 4 Core Animation bars while playing")
             window.close()
         }
 

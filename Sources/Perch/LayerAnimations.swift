@@ -144,3 +144,64 @@ struct LayerSpinner: NSViewRepresentable {
         }
     }
 }
+
+/// Four bars bouncing at different speeds, animated by Core Animation.
+struct LayerWaveform: NSViewRepresentable {
+    var color: Color = .white
+
+    func makeNSView(context: Context) -> BarsView { BarsView() }
+    func updateNSView(_ view: BarsView, context: Context) { view.setColor(NSColor(color)) }
+
+    final class BarsView: NSView {
+        private var bars: [CALayer] = []
+        private let periods: [Double] = [0.47, 0.36, 0.55, 0.41]
+
+        override init(frame: NSRect) {
+            super.init(frame: frame)
+            wantsLayer = true
+            for _ in periods {
+                let bar = CALayer()
+                bar.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+                layer?.addSublayer(bar)
+                bars.append(bar)
+            }
+        }
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        func setColor(_ c: NSColor) { bars.forEach { $0.backgroundColor = c.cgColor } }
+
+        override func layout() {
+            super.layout()
+            let n = CGFloat(bars.count)
+            let gap = bounds.width * 0.12
+            let w = (bounds.width - gap * (n - 1)) / n
+            for (i, bar) in bars.enumerated() {
+                bar.bounds = CGRect(x: 0, y: 0, width: w, height: bounds.height)
+                bar.position = CGPoint(x: CGFloat(i) * (w + gap) + w / 2, y: bounds.midY)
+                bar.cornerRadius = w / 2
+            }
+            animate()
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window != nil { animate() }
+        }
+
+        private func animate() {
+            for (i, bar) in bars.enumerated() where bar.animation(forKey: "bounce") == nil {
+                let a = CABasicAnimation(keyPath: "transform.scale.y")
+                a.fromValue = 0.3
+                a.toValue = 1
+                a.duration = periods[i]
+                a.autoreverses = true
+                a.repeatCount = .infinity
+                a.timeOffset = Double(i) * 0.13
+                a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                bar.add(a, forKey: "bounce")
+            }
+        }
+    }
+}
