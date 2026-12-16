@@ -109,6 +109,37 @@ enum SelfTest {
 
         hookBridgeTests(check)
 
+        // Other agents' hook files: in a temporary home folder.
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("perch-home-\(getpid())")
+        setenv("PERCH_HOME", home.path, 1)
+        defer { unsetenv("PERCH_HOME"); try? FileManager.default.removeItem(at: home) }
+        try? FileManager.default.createDirectory(at: home.appendingPathComponent(".codex"), withIntermediateDirectories: true)
+        try? #"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"say done"}]}]}}"#
+            .write(to: AgentHooks.codex.configURL, atomically: true, encoding: .utf8)
+        do {
+            check(AgentHooks.codex.detected && !AgentHooks.gemini.detected, "agents: detects installed agents by config folder")
+            for i in AgentHooks.all { try AgentHooks.install(i); try AgentHooks.install(i) }
+            let cx = try JSONSerialization.jsonObject(with: Data(contentsOf: AgentHooks.codex.configURL)) as! [String: Any]
+            let cxh = cx["hooks"] as! [String: Any]
+            check((cxh["Stop"] as! [Any]).count == 2 && (cxh["PermissionRequest"] as! [Any]).count == 1, "codex hooks: added once, user's kept")
+            let perm = ((cxh["PermissionRequest"] as! [[String: Any]])[0]["hooks"] as! [[String: Any]])[0]
+            check((perm["command"] as? String)?.hasSuffix("--hook permission --agent codex") == true && perm["timeout"] as? Int == 600,
+                  "codex hooks: command and timeout")
+            let cu = try JSONSerialization.jsonObject(with: Data(contentsOf: AgentHooks.cursor.configURL)) as! [String: Any]
+            let stopEntry = ((cu["hooks"] as! [String: Any])["stop"] as! [[String: Any]])[0]
+            check(cu["version"] as? Int == 1 && (stopEntry["command"] as? String)?.contains("--agent cursor") == true,
+                  "cursor hooks: version 1, flat entries")
+            let ge = try JSONSerialization.jsonObject(with: Data(contentsOf: AgentHooks.gemini.configURL)) as! [String: Any]
+            let geh = (((ge["hooks"] as! [String: Any])["AfterAgent"] as! [[String: Any]])[0]["hooks"] as! [[String: Any]])[0]
+            check(geh["timeout"] as? Int == 5000 && geh["name"] as? String == "perch-done", "gemini hooks: named, timeout in ms")
+            check(AgentHooks.all.allSatisfy { AgentHooks.status($0) == .current }, "agents: status current after install")
+            for i in AgentHooks.all { try AgentHooks.remove(i) }
+            let back = try JSONSerialization.jsonObject(with: Data(contentsOf: AgentHooks.codex.configURL)) as! [String: Any]
+            let backHooks = back["hooks"] as! [String: Any]
+            check(backHooks.count == 1 && (backHooks["Stop"] as! [Any]).count == 1, "codex hooks: remove keeps only the user's")
+            check(AgentHooks.all.allSatisfy { AgentHooks.status($0) == .none }, "agents: status none after remove")
+        } catch { check(false, "agents: \(error)") }
+
         print("info: volume", SystemHUD.volume(of: SystemHUD.defaultOutputDevice()).map { String(format: "%.2f", $0) } ?? "n/a",
               "brightness", SystemHUD.brightness().map { String(format: "%.2f", $0) } ?? "n/a",
               "accessibility", AXIsProcessTrusted())
@@ -182,10 +213,10 @@ enum SelfTest {
             return done()
         }
         /// Starts the helper; returns a function that waits for its output.
-        func runHelper(_ event: String, _ payload: [String: Any]) -> (Process, () -> [String: Any]?) {
+        func runHelper(_ event: String, _ payload: [String: Any], agent: String? = nil) -> (Process, () -> [String: Any]?) {
             let p = Process()
             p.executableURL = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
-            p.arguments = ["--hook", event]
+            p.arguments = ["--hook", event] + (agent.map { ["--agent", $0] } ?? [])
             var env = ProcessInfo.processInfo.environment
             env["PERCH_HOOK_SOCKET"] = socket
             p.environment = env
@@ -363,12 +394,80 @@ enum SelfTest {
         check(out?.isEmpty == true && spin(until: { requests.current == nil }), "hooks: new message → that session's card closes")
         try? FileManager.default.removeItem(atPath: log)
 
+        // Other agents
+        UserDefaults.standard.set(30.0, forKey: Prefs.replyWindow)
+        // Codex: same PermissionRequest format as Claude, no "always" rule.
+        var codex: [String: Any] = ["session_id": "c1", "turn_id": "t1", "cwd": "/tmp/codex-project", "hook_event_name": "PermissionRequest",
+                                    "tool_name": "Bash", "tool_input": ["command": "git push --force", "description": "Force push"],
+                                    "permission_mode": "default", "model": "gpt-5"]
+        (_, wait) = runHelper("permission", codex, agent: "codex")
+        check(spin(until: { requests.current != nil }), "codex: permission reaches the notch")
+        if case .permission(_, let command, _, let always)? = requests.current?.kind {
+            check(command == "git push --force" && !always && requests.current?.agent == .codex && requests.current?.project == "codex-project",
+                  "codex: card shows the command, project and agent")
+        } else { check(false, "codex: card shows the command, project and agent") }
+        requests.deny(requests.current!.id, message: "not on main")
+        out = wait()
+        let codexDecision = (out?["hookSpecificOutput"] as? [String: Any])?["decision"] as? [String: Any]
+        check(codexDecision?["behavior"] as? String == "deny" && (codexDecision?["message"] as? String)?.contains("not on main") == true,
+              "codex: Deny → PermissionRequest deny with message")
+        codex["hook_event_name"] = "Stop"
+        codex["last_assistant_message"] = "Pushed the branch."
+        (_, wait) = runHelper("stop", codex, agent: "codex")
+        _ = spin(until: { requests.current != nil })
+        requests.release(requests.current!.id)
+        out = wait()
+        check(out != nil && out?.isEmpty == true, "codex: Stop with no reply → {} (Codex needs JSON)")
+
+        // Cursor: replies go back as followup_message; prompts must answer continue: true.
+        let cursorBase: [String: Any] = ["conversation_id": "cur1", "generation_id": "g1", "workspace_roots": ["/tmp/cursor-project"],
+                                         "cursor_version": "2.0", "user_email": "x@example.com"]
+        var cursor = cursorBase
+        cursor["hook_event_name"] = "afterAgentResponse"
+        cursor["text"] = "Renamed the **component**."
+        (_, wait) = runHelper("response", cursor, agent: "cursor")
+        out = wait()
+        check(out != nil && out?.isEmpty == true, "cursor: afterAgentResponse → {}")
+        cursor = cursorBase
+        cursor["hook_event_name"] = "stop"
+        cursor["status"] = "completed"
+        cursor["loop_count"] = 0
+        (_, wait) = runHelper("stop", cursor, agent: "cursor")
+        _ = spin(until: { requests.current != nil })
+        if case .finished(let message)? = requests.current?.kind {
+            check(message == "Renamed the component." && requests.current?.agent == .cursor && requests.current?.project == "cursor-project",
+                  "cursor: finished card shows its last answer")
+        } else { check(false, "cursor: finished card shows its last answer") }
+        requests.reply(requests.current!.id, text: "Also update the tests")
+        out = wait()
+        check(out?["followup_message"] as? String == "Also update the tests", "cursor: reply → followup_message")
+        cursor["status"] = "aborted"
+        (_, wait) = runHelper("stop", cursor, agent: "cursor")
+        out = wait()
+        check(out != nil && out?.isEmpty == true && requests.current == nil, "cursor: aborted turn → no reply card")
+        cursor = cursorBase
+        cursor["hook_event_name"] = "beforeSubmitPrompt"
+        cursor["prompt"] = "hi"
+        (_, wait) = runHelper("prompt", cursor, agent: "cursor")
+        out = wait()
+        check(out?["continue"] as? Bool == true, "cursor: prompt → continue: true")
+
+        // Gemini: alerts only; never blocks a tool.
+        let gemini: [String: Any] = ["session_id": "g", "cwd": "/tmp/gemini-project", "hook_event_name": "Notification",
+                                     "notification_type": "ToolPermission", "message": "Allow shell?", "timestamp": "2026-12-16T00:00:00Z"]
+        (_, wait) = runHelper("notification", gemini, agent: "gemini")
+        out = wait()
+        check(out != nil && out?.isEmpty == true && requests.current == nil, "gemini: notification → {} and no card")
+        UserDefaults.standard.set(1.0, forKey: Prefs.replyWindow)
+
         // 8. Perch not running → helper says nothing, quickly
         HookServer.shared.stop()
         let start = Date()
         (_, wait) = runHelper("permission", payload)
         out = wait()
         check(out?.isEmpty == true && Date().timeIntervalSince(start) < 2, "hooks: no Perch → no decision (normal prompt)")
+        (_, wait) = runHelper("prompt", ["conversation_id": "x", "prompt": "hi"], agent: "cursor")
+        check(wait()?["continue"] as? Bool == true, "cursor: no Perch → still continue: true")
 
         // 9. Turned off → no decision
         UserDefaults.standard.set(false, forKey: Prefs.approveInNotch)

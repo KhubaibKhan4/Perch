@@ -89,7 +89,7 @@ private struct Countdown: View {
                 Text("\(Int(left.rounded(.up)))s").font(.system(size: 10.5, weight: .medium, design: .rounded))
                     .monospacedDigit().foregroundStyle(Theme.secondary)
             }
-            .help("Then Claude asks you in its own window as usual")
+            .help("Then \(request.agent.shortName) asks you in its own window as usual")
         }
     }
 }
@@ -124,7 +124,7 @@ private struct PermissionCard: View {
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.white.opacity(0.08)))
 
             HStack(spacing: 8) {
-                TextField("", text: $note, prompt: Text("Or tell Claude what to do instead…").foregroundStyle(Theme.tertiary))
+                TextField("", text: $note, prompt: Text("Or tell \(request.agent.shortName) what to do instead…").foregroundStyle(Theme.tertiary))
                     .textFieldStyle(.plain).font(.system(size: 12))
                     .focused($noteFocused)
                     .onSubmit { if !note.isEmpty { requests.deny(request.id, message: note) } }
@@ -144,7 +144,7 @@ private struct PermissionCard: View {
                     .keyboardShortcut(.return, modifiers: .command)
                     .help("Allow (⌘↩)")
             }
-            Button("Answer in Claude instead") { requests.release(request.id) }
+            Button("Answer in \(request.agent.shortName) instead") { requests.release(request.id) }
                 .buttonStyle(.plain).font(.system(size: 10.5)).foregroundStyle(Theme.tertiary)
         }
     }
@@ -192,7 +192,7 @@ private struct QuestionCard: View {
                     .padding(.horizontal, 10).frame(height: 30)
                     .background(Capsule().fill(Theme.surface))
                     .onChange(of: otherFocused) { _, f in requests.setComposing(request.id, f) }
-                Button("Answer in Claude") { requests.release(request.id) }
+                Button("Answer in \(request.agent.shortName)") { requests.release(request.id) }
                     .buttonStyle(.plain).font(.system(size: 10.5)).foregroundStyle(Theme.tertiary)
                 ActionButton(title: isLast ? "Send" : "Next", symbol: isLast ? "arrow.up" : "chevron.right",
                              style: .primary, action: next)
@@ -277,12 +277,12 @@ private struct FinishedCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(message.isEmpty ? "Claude finished its turn." : message)
+            Text(message.isEmpty ? "\(request.agent.shortName) finished its turn." : message)
                 .font(.system(size: 12)).foregroundStyle(Color.white.opacity(0.8))
                 .lineLimit(3)
                 .frame(maxWidth: .infinity, minHeight: 50, alignment: .topLeading)
             HStack(spacing: 8) {
-                TextField("", text: $text, prompt: Text("Reply to Claude…").foregroundStyle(Theme.tertiary))
+                TextField("", text: $text, prompt: Text("Reply to \(request.agent.shortName)…").foregroundStyle(Theme.tertiary))
                     .textFieldStyle(.plain).font(.system(size: 13))
                     .focused($focused)
                     .onSubmit { requests.reply(request.id, text: text) }

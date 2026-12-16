@@ -223,7 +223,7 @@ final class AgentMonitor: ObservableObject {
                 if hooksInstalled, let hook = hookState[project], hook.state == .waiting, hook.at > status.lastEvent {
                     state = .waiting
                 }
-            } else if f.kind == .claude, hooksInstalled, let hook = hookState[project] {
+            } else if f.kind == .claude ? hooksInstalled : true, let hook = hookState[Self.hookKey(f.kind, project)] {
                 state = hook.state
                 // A busy CPU after "waiting" means you answered and it's working again.
                 if state != .working && f.cpu > 8 && now.timeIntervalSince(hook.at) > 4 { state = .working }
@@ -265,20 +265,21 @@ final class AgentMonitor: ObservableObject {
 
     // MARK: Claude Code hooks  (perch://agent?event=working|waiting|done&project=…)
 
-    func handleHook(event: String, project: String?) {
+    func handleHook(event: String, project: String?, agent: AgentSession.Kind = .claude) {
         let state: AgentSession.State
         switch event {
         case "waiting": state = .waiting
         case "done": state = .idle
         default: state = .working
         }
-        let key = project ?? sessions.first(where: { $0.kind == .claude })?.project ?? "Claude Code"
+        let project = project ?? sessions.first(where: { $0.kind == agent })?.project ?? agent.name
+        let key = Self.hookKey(agent, project)
         hookState[key] = (state, Date())
         switch event {
         case "waiting":
-            alertOnce(.agentNeedsYou("Claude", title(forProject: key)), for: 6)
+            alertOnce(.agentNeedsYou(agent.shortName, title(forProject: project, agent: agent)), for: 6)
         case "done":
-            alertOnce(.agentDone("Claude", title(forProject: key)), for: 5)
+            alertOnce(.agentDone(agent.shortName, title(forProject: project, agent: agent)), for: 5)
         default: break
         }
         scan()
@@ -362,8 +363,8 @@ final class AgentMonitor: ObservableObject {
     }
 
     /// Records a state reported by a hook (no alert; the notch card is the alert).
-    func markHook(project: String, state: AgentSession.State) {
-        hookState[project] = (state, Date())
+    func markHook(project: String, state: AgentSession.State, agent: AgentSession.Kind = .claude) {
+        hookState[Self.hookKey(agent, project)] = (state, Date())
         scan()
     }
 
@@ -432,8 +433,13 @@ final class AgentMonitor: ObservableObject {
         ActivityCenter.shared.show(IslandAlert(kind: kind), for: seconds)
     }
 
-    private func title(forProject project: String) -> String {
-        sessions.first { $0.kind == .claude && $0.project == project }?.title ?? project
+    private func title(forProject project: String, agent: AgentSession.Kind = .claude) -> String {
+        sessions.first { $0.kind == agent && $0.project == project }?.title ?? project
+    }
+
+    /// Hook states are kept per agent and project folder (Claude's keep the bare folder name).
+    static func hookKey(_ agent: AgentSession.Kind, _ project: String) -> String {
+        agent == .claude ? project : "\(agent.rawValue)/\(project)"
     }
 
     private static func workingDirectory(of pid: Int32) -> String? { ProcessTable.workingDirectory(of: pid) }

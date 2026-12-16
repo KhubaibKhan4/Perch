@@ -35,23 +35,43 @@ enum HookClient {
         let args = CommandLine.arguments
         guard let i = args.firstIndex(of: "--hook") else { return }
         let event = i + 1 < args.count ? args[i + 1] : "notification"
+        let agent = args.firstIndex(of: "--agent").flatMap { $0 + 1 < args.count ? AgentSession.Kind(rawValue: args[$0 + 1]) : nil }
         signal(SIGPIPE, SIG_IGN)
 
         let input = FileHandle.standardInput.readDataToEndOfFile()
         var obj = (try? JSONSerialization.jsonObject(with: input) as? [String: Any]) ?? [:]
-        obj["perch_event"] = event
+        if let agent { obj = HookTranslator.request(obj, event: event, agent: agent) }
+        obj["perch_event"] = (obj.removeValue(forKey: "perch_event_override") as? String) ?? event
         obj["perch_ppid"] = Int(getppid())
-        guard var line = try? JSONSerialization.data(withJSONObject: obj) else { exit(0) }
+
+        let reply = ask(obj)
+        if let agent {
+            // Other agents get an answer in their own format, including "no decision".
+            let parsed = reply.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            if let out = HookTranslator.output(parsed, event: event, agent: agent),
+               let data = try? JSONSerialization.data(withJSONObject: out) {
+                FileHandle.standardOutput.write(data)
+            }
+        } else if let reply, !reply.isEmpty {
+            FileHandle.standardOutput.write(reply)
+        }
+        exit(0)
+    }
+
+    /// Sends the request to the app and waits for its answer; nil if Perch isn't running.
+    private static func ask(_ obj: [String: Any]) -> Data? {
+        guard var line = try? JSONSerialization.data(withJSONObject: obj) else { return nil }
         line.append(0x0A)
 
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-        guard fd >= 0, var addr = HookBridge.makeAddress(HookBridge.socketPath) else { exit(0) }
+        guard fd >= 0, var addr = HookBridge.makeAddress(HookBridge.socketPath) else { return nil }
+        defer { close(fd) }
         let connected = withUnsafePointer(to: &addr) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
                 connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
             }
         }
-        guard connected == 0 else { exit(0) } // Perch isn't running: no opinion.
+        guard connected == 0 else { return nil } // Perch isn't running: no opinion.
 
         var sent = 0
         line.withUnsafeBytes { raw in
@@ -68,9 +88,7 @@ enum HookClient {
             if n <= 0 { break }
             reply.append(buffer, count: n)
         }
-        close(fd)
-        if !reply.isEmpty { FileHandle.standardOutput.write(reply) }
-        exit(0)
+        return reply.isEmpty ? nil : reply
     }
 }
 

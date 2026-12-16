@@ -38,6 +38,8 @@ final class AgentRequests: ObservableObject {
     var current: Request? { queue.first }
 
     private var responders: [UUID: ([String: Any]?) -> Void] = [:]
+    /// Cursor: each conversation's last answer, shown on its "finished" card.
+    private var lastResponses: [String: String] = [:]
     private var payloads: [UUID: [String: Any]] = [:]
     private var timer: Timer?
     private let elsewhere = AnsweredElsewhere()
@@ -69,7 +71,8 @@ final class AgentRequests: ObservableObject {
     private func handle(_ req: [String: Any], id: UUID, respond: @escaping ([String: Any]?) -> Void) {
         let event = req["perch_event"] as? String ?? ""
         let cwd = req["cwd"] as? String
-        let project = cwd.map { ($0 as NSString).lastPathComponent } ?? "Claude Code"
+        let agent = (req["perch_agent"] as? String).flatMap(AgentSession.Kind.init(rawValue:)) ?? .claude
+        let project = cwd.map { ($0 as NSString).lastPathComponent } ?? agent.name
         let monitor = AgentMonitor.shared
 
         switch event {
@@ -78,14 +81,23 @@ final class AgentRequests: ObservableObject {
             if let session = req["session_id"] as? String {
                 for r in queue where payloads[r.id]?["session_id"] as? String == session { drop(r.id, respond: true) }
             }
-            monitor.handleHook(event: "working", project: project)
+            monitor.handleHook(event: "working", project: project, agent: agent)
+            respond(nil)
+
+        case "response":
+            // Cursor sends the agent's final text separately from its stop event.
+            if let session = req["session_id"] as? String, let text = req["text"] as? String { lastResponses[session] = text }
+            respond(nil)
+
+        case "done":
+            monitor.handleHook(event: "done", project: project, agent: agent)
             respond(nil)
 
         case "notification":
             // Claude's own "needs your permission" reminder; skip it while our card is up for that project.
             let type = req["notification_type"] as? String
             if type == "permission_prompt", !queue.contains(where: { $0.project == project }) {
-                monitor.handleHook(event: "waiting", project: project)
+                monitor.handleHook(event: "waiting", project: project, agent: agent)
             }
             respond(nil)
 
@@ -109,11 +121,12 @@ final class AgentRequests: ObservableObject {
 
         case "stop":
             guard enabled, replyWindow > 0 else {
-                monitor.handleHook(event: "done", project: project)
+                monitor.handleHook(event: "done", project: project, agent: agent)
                 respond(nil)
                 return
             }
-            let message = (req["last_assistant_message"] as? String) ?? ""
+            let session = req["session_id"] as? String
+            let message = (req["last_assistant_message"] as? String) ?? session.flatMap { lastResponses.removeValue(forKey: $0) } ?? ""
             enqueue(id: id, kind: .finished(message: Self.plain(message)), req: req, project: project,
                     deadline: Date().addingTimeInterval(replyWindow), respond: respond)
 
@@ -124,13 +137,16 @@ final class AgentRequests: ObservableObject {
 
     private func enqueue(id: UUID, kind: Kind, req: [String: Any], project: String, deadline: Date,
                          respond: @escaping ([String: Any]?) -> Void) {
-        let session = AgentMonitor.shared.sessions.first { $0.kind == .claude && $0.project == project }
-        let title = session?.title ?? Self.titleFromLog(req["transcript_path"] as? String) ?? project
-        let request = Request(id: id, kind: kind, agent: .claude, title: title, project: project,
+        let agent = (req["perch_agent"] as? String).flatMap(AgentSession.Kind.init(rawValue:)) ?? .claude
+        let session = AgentMonitor.shared.sessions.first { $0.kind == agent && $0.project == project }
+        let fromLog = agent == .claude ? Self.titleFromLog(req["transcript_path"] as? String) : nil
+        let title = session?.title ?? fromLog ?? project
+        let request = Request(id: id, kind: kind, agent: agent, title: title, project: project,
                               created: Date(), deadline: deadline)
         responders[id] = respond
         payloads[id] = req
-        if case .finished = kind {} else { elsewhere.watch(id, request: req) }
+        // Only Claude's session log is followed; other agents wait on the hook until it's answered.
+        if case .finished = kind {} else if agent == .claude { elsewhere.watch(id, request: req) }
         ensureTicking()
         if !headless { Self.note("opened \(req["perch_event"] as? String ?? "?") \(req["tool_name"] as? String ?? "")") }
         // Auto mode or an allow rule often settles a permission within a moment: don't flash a card for those.
@@ -153,7 +169,7 @@ final class AgentRequests: ObservableObject {
         let kind = request.kind, project = request.project
         withAnimation(Theme.spring) { queue.append(request) }
         if case .finished = kind {} else {
-            AgentMonitor.shared.markHook(project: project, state: .waiting)
+            AgentMonitor.shared.markHook(project: project, state: .waiting, agent: request.agent)
             if !headless, UserDefaults.standard.bool(forKey: Prefs.agentAlerts) { NSSound(named: "Tink")?.play() }
         }
         present()
@@ -219,12 +235,13 @@ final class AgentRequests: ObservableObject {
 
     private func finish(_ id: UUID, with response: [String: Any]?, state: AgentSession.State) {
         let project = queue.first { $0.id == id }?.project
-        if !headless, responders[id] != nil { Self.note(response == nil ? "closed: handed back to Claude" : "closed: answered in Perch") }
+        let agent = queue.first { $0.id == id }?.agent ?? .claude
+        if !headless, responders[id] != nil { Self.note(response == nil ? "closed: handed back to the agent" : "closed: answered in Perch") }
         responders.removeValue(forKey: id)?(response)
         payloads[id] = nil
         elsewhere.forget(id)
         withAnimation(Theme.spring) { queue.removeAll { $0.id == id } }
-        if let project { AgentMonitor.shared.markHook(project: project, state: state) }
+        if let project { AgentMonitor.shared.markHook(project: project, state: state, agent: agent) }
         afterChange()
     }
 
@@ -232,12 +249,13 @@ final class AgentRequests: ObservableObject {
     /// respond: also close the helper, which Claude may still be running.
     private func drop(_ id: UUID, respond: Bool = false) {
         let project = queue.first { $0.id == id }?.project
+        let agent = queue.first { $0.id == id }?.agent ?? .claude
         let responder = responders.removeValue(forKey: id)
         if !headless, !respond, responder != nil { Self.note("closed: Claude stopped waiting") }
         if respond { responder?(nil) }
         payloads[id] = nil
         elsewhere.forget(id)
-        if respond, let project { AgentMonitor.shared.markHook(project: project, state: .working) }
+        if respond, let project { AgentMonitor.shared.markHook(project: project, state: .working, agent: agent) }
         withAnimation(Theme.spring) { queue.removeAll { $0.id == id } }
         afterChange()
     }

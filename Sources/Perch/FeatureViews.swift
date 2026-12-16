@@ -49,6 +49,7 @@ struct AgentsPageView: View {
                     ForEach(agents.sessions.prefix(4)) { AgentRow(session: $0) }
                 }
                 hookCard.padding(.top, 4)
+                AgentConnectStrip()
             }
             .padding(.horizontal, 28)
             Spacer(minLength: 0)
@@ -469,5 +470,68 @@ struct StepRing: View {
             Text(label).font(.system(size: 11, weight: .semibold, design: .rounded)).monospacedDigit()
         }
         .fixedSize()
+    }
+}
+
+
+/// One row of chips to connect Perch to Codex, Cursor and Gemini CLI.
+struct AgentConnectStrip: View {
+    @State private var statuses: [String: AgentHooks.Status] = [:]
+    @State private var message: String?
+    @State private var messageIsError = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Text("Also connect").font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.secondary)
+                ForEach(AgentHooks.all) { i in chip(i) }
+                Spacer(minLength: 0)
+            }
+            if let message {
+                Text(message).font(.system(size: 10.5))
+                    .foregroundStyle(messageIsError ? .red : Theme.secondary).lineLimit(2)
+            }
+        }
+        .onAppear(perform: refresh)
+    }
+
+    private func chip(_ i: AgentHooks.Integration) -> some View {
+        let status = statuses[i.id] ?? .none
+        let on = status == .current
+        return Button {
+            do {
+                if on {
+                    try AgentHooks.remove(i)
+                    message = "\(i.kind.name) disconnected."
+                } else {
+                    try AgentHooks.install(i)
+                    message = "\(i.kind.name): \(i.summary.lowercased())." + (i.note.map { " " + $0 } ?? "")
+                }
+                messageIsError = false
+            } catch {
+                message = "Couldn't update \(i.configPath): \(error.localizedDescription)"
+                messageIsError = true
+            }
+            refresh()
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: on ? "checkmark.circle.fill" : status == .outdated ? "arrow.triangle.2.circlepath" : "plus.circle")
+                    .font(.system(size: 10.5, weight: .bold))
+                    .foregroundStyle(on ? i.kind.color : Theme.secondary)
+                Text(i.kind.shortName).font(.system(size: 11.5, weight: .semibold))
+            }
+            .padding(.horizontal, 9).frame(height: 24)
+            .background(Capsule().fill(on ? i.kind.color.opacity(0.16) : Theme.surface))
+            .overlay(Capsule().strokeBorder(on ? i.kind.color.opacity(0.5) : .clear, lineWidth: 1))
+            .opacity(i.detected || on ? 1 : 0.55)
+        }
+        .buttonStyle(.plain)
+        .help(on ? "Disconnect \(i.kind.name)"
+                 : "\(i.summary). Adds hooks to ~/\(i.configPath); a backup is saved first."
+                   + (i.detected ? "" : " (\(i.kind.name) doesn't seem to be set up on this Mac yet.)"))
+    }
+
+    private func refresh() {
+        statuses = Dictionary(uniqueKeysWithValues: AgentHooks.all.map { ($0.id, AgentHooks.status($0)) })
     }
 }
