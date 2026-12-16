@@ -22,6 +22,9 @@ enum Snapshot {
         RunLoop.main.run(until: Date().addingTimeInterval(4))
 
         let activity = ActivityCenter.shared
+        let hour = ClaudeUsage.floorToHour(Date())
+        ClaudeUsage.shared.setPreview(.init(sessionStart: hour.addingTimeInterval(-7200), sessionResets: hour.addingTimeInterval(3 * 3600),
+                                            sessionTokens: 1_240_000, sessionReplies: 212, weekTokens: 18_400_000, weekReplies: 2930))
         let sampleSong = NowPlaying(source: .music, title: "Midnight City Lights", artist: "The Night Owls",
                                     album: "Neon", isPlaying: true, duration: 214, position: 82,
                                     positionDate: Date(), artwork: nil)

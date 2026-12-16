@@ -57,6 +57,39 @@ enum SelfTest {
             window.close()
         }
 
+        do {
+            // Claude usage: replies repeated per content block count once; 5-hour sessions from the hour.
+            let reply = #"{"type":"assistant","timestamp":"2026-12-16T09:40:00.000Z","requestId":"r1","message":{"id":"m1","usage":{"input_tokens":10,"output_tokens":90,"cache_creation_input_tokens":900,"cache_read_input_tokens":50000}}}"#
+            let parsed = ClaudeUsage.parse(Data(reply.utf8))
+            check(parsed?.0 == "m1:r1" && parsed?.1.tokens == 1000, "usage: parses a reply, skips cache reads")
+            check(ClaudeUsage.parse(Data(#"{"type":"user","message":{"content":"usage"}}"#.utf8)) == nil, "usage: ignores other lines")
+            let base = ISO8601DateFormatter().date(from: "2026-12-16T09:40:00Z")!
+            let e = { (minutes: Double, tokens: Int) in ClaudeUsage.Entry(at: base.addingTimeInterval(minutes * 60), tokens: tokens) }
+            // 09:40 and 13:30 → one session (09:00–14:00); 14:10 starts a new one (14:00–19:00).
+            let entries = [e(0, 100), e(230, 200), e(270, 300), e(300, 400), e(-3 * 24 * 60, 5000), e(-8 * 24 * 60, 9999)]
+            let s = ClaudeUsage.summarize(entries, now: base.addingTimeInterval(310 * 60))
+            let fourteen = ClaudeUsage.floorToHour(base.addingTimeInterval(270 * 60))
+            check(s.sessionStart == fourteen && s.sessionResets == fourteen.addingTimeInterval(5 * 3600) && s.sessionTokens == 700 && s.sessionReplies == 2,
+                  "usage: current 5-hour session and reset time")
+            check(s.weekTokens == 6000 && s.weekReplies == 5, "usage: 7-day total leaves out older replies")
+            check(ClaudeUsage.summarize(entries, now: base.addingTimeInterval(13 * 3600)).sessionResets == nil, "usage: no active session after it ends")
+            check(ClaudeUsage.format(845_300) == "845K" && ClaudeUsage.format(1_234_000) == "1.2M", "usage: token formatting")
+            let started = Date()
+            var done = false
+            ClaudeUsage.shared.refresh { done = true }
+            while !done && Date().timeIntervalSince(started) < 60 { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+            let first = Date().timeIntervalSince(started)
+            let again = Date()
+            done = false
+            ClaudeUsage.shared.refresh { done = true }
+            while !done { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+            if let u = ClaudeUsage.shared.summary {
+                print(String(format: "info: usage first read %.2fs, refresh %.3fs; session %@ resets %@; 7d %@ tokens, %d replies", first,
+                             Date().timeIntervalSince(again), ClaudeUsage.format(u.sessionTokens),
+                             u.sessionResets.map { "\($0)" } ?? "-", ClaudeUsage.format(u.weekTokens), u.weekReplies))
+            }
+        }
+
         let me = ProcessInfo.processInfo.processIdentifier
         check(ProcessTable.all().contains { $0.pid == me && $0.ppid == getppid() }, "process table: finds itself")
         check(ProcessTable.path(of: me) == Bundle.main.executablePath.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path }, "process table: executable path")

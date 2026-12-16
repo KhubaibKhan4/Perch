@@ -100,7 +100,7 @@ final class NotchModel: ObservableObject {
         case .agents:
             let shown = AgentMonitor.shared.sessions.prefix(4)
             let rowsHeight = shown.isEmpty ? 54 : shown.reduce(CGFloat(0)) { $0 + ($1.live?.progress != nil ? 68 : 56) }
-            size = CGSize(width: 720, height: notchSize.height + 24 + rowsHeight + 64 + 34) // + the "Also connect" row
+            size = CGSize(width: 720, height: notchSize.height + 24 + rowsHeight + 64 + 34 + 28) // + "Also connect" and usage rows
         case .requests:
             size = CGSize(width: 720, height: notchSize.height + RequestCardMetrics.height(for: AgentRequests.shared.current))
         case .clipboard:

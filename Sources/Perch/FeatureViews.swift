@@ -50,6 +50,7 @@ struct AgentsPageView: View {
                 }
                 hookCard.padding(.top, 4)
                 AgentConnectStrip()
+                ClaudeUsageRow()
             }
             .padding(.horizontal, 28)
             Spacer(minLength: 0)
