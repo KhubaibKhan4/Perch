@@ -7,6 +7,7 @@ enum Prefs {
     static let showFakeNotch = "showFakeNotch"
     static let keepAppsLoaded = "keepAppsLoaded"
     static let didOnboard = "didOnboard"
+    static let didSetup = "didSetup"
     static let showAppsInNotch = "showAppsInNotch"
     static let wingAppCount = "wingAppCount"
     static let showMeetings = "showMeetings"

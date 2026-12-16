@@ -34,11 +34,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
-        if !UserDefaults.standard.bool(forKey: Prefs.didOnboard) {
+        // First launch (or the first since setup was added): walk through permissions and connections.
+        if !UserDefaults.standard.bool(forKey: Prefs.didSetup) {
             UserDefaults.standard.set(true, forKey: Prefs.didOnboard)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-                controller.open(page: .home, activate: false, sticky: true)
-            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { SetupWindow.shared.show() }
         }
     }
 
@@ -68,6 +67,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .keyEquivalentModifierMask = [.control, .option]
         menu.addItem(withTitle: "Add an App…", action: #selector(openAdd), keyEquivalent: "")
         menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
+        menu.addItem(withTitle: "Setup Guide…", action: #selector(openSetup), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Perch", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         menu.items.forEach { if $0.action != #selector(NSApplication.terminate(_:)) { $0.target = self } }
@@ -77,6 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func openPerch() { NotchController.shared.open(page: .home, activate: true, sticky: true) }
     @objc private func openAdd() { NotchController.shared.open(page: .add, activate: true, sticky: true) }
+    @objc private func openSetup() { SetupWindow.shared.show() }
     @objc private func openSettings() { NotchController.shared.open(page: .settings, activate: true, sticky: true) }
 
     // MARK: Main menu (needed so ⌘C / ⌘V / ⌘A work inside pinned web apps)

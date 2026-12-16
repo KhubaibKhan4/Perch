@@ -163,6 +163,20 @@ enum Snapshot {
             host.cacheDisplay(in: host.bounds, to: rep)
             try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent(name + ".png"))
         }
+        // The setup window.
+        let setup = NSHostingView(rootView: SetupView()
+            .environmentObject(AgentMonitor.shared).environmentObject(CalendarWatcher.shared)
+            .environment(\.colorScheme, .dark))
+        setup.frame = NSRect(x: 0, y: 0, width: 560, height: SetupView.height)
+        let setupWindow = NSWindow(contentRect: setup.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        setupWindow.appearance = NSAppearance(named: .darkAqua)
+        setupWindow.contentView = setup
+        setup.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+        if let rep = setup.bitmapImageRepForCachingDisplay(in: setup.bounds) {
+            setup.cacheDisplay(in: setup.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("30-setup.png"))
+        }
         print("notch:", geo.size, "physical:", geo.hasPhysicalNotch)
         exit(0)
     }
