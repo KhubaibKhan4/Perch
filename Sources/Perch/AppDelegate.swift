@@ -19,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Load pinned web apps quietly so unread badges work without opening them.
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { WebPool.shared.preloadForBadges() }
         buildStatusItem()
+        Updater.shared.start()
 
         // ⌃⌥Space toggles the notch from anywhere.
         hotKey = HotKey(keyCode: UInt32(kVK_Space), modifiers: UInt32(controlKey | optionKey)) {
@@ -68,6 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "Add an App…", action: #selector(openAdd), keyEquivalent: "")
         menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
         menu.addItem(withTitle: "Setup Guide…", action: #selector(openSetup), keyEquivalent: "")
+        menu.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Perch", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         menu.items.forEach { if $0.action != #selector(NSApplication.terminate(_:)) { $0.target = self } }
@@ -78,6 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func openPerch() { NotchController.shared.open(page: .home, activate: true, sticky: true) }
     @objc private func openAdd() { NotchController.shared.open(page: .add, activate: true, sticky: true) }
     @objc private func openSetup() { SetupWindow.shared.show() }
+    @objc private func checkForUpdates() { Updater.shared.checkForUpdates() }
     @objc private func openSettings() { NotchController.shared.open(page: .settings, activate: true, sticky: true) }
 
     // MARK: Main menu (needed so ⌘C / ⌘V / ⌘A work inside pinned web apps)

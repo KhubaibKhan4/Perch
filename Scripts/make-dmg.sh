@@ -37,4 +37,28 @@ EOF
 hdiutil create -volname "Perch $VERSION" -srcfolder "$STAGE" -fs HFS+ -format UDZO -imagekey zlib-level=9 -ov "$DMG" >/dev/null
 rm -rf "$STAGE"
 (cd build && shasum -a 256 "Perch-$VERSION.dmg" | tee "Perch-$VERSION.dmg.sha256")
-echo "Built $DMG"
+
+# Sparkle appcast, signed with the EdDSA key in your login Keychain (account "perch").
+# Upload build/appcast.xml with the DMG; Perch checks releases/latest/download/appcast.xml.
+BUILD_NUMBER="$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' Resources/Info.plist)"
+SIGNATURE="$(.build/artifacts/sparkle/Sparkle/bin/sign_update --account perch "$DMG")"
+DOWNLOAD_BASE="${PERCH_DOWNLOAD_BASE:-https://github.com/KhubaibKhan4/Perch/releases/download/v$VERSION}"
+PUB_DATE="$(LC_ALL=C date -u "+%a, %d %b %Y %H:%M:%S +0000")"
+cat > build/appcast.xml <<APPCAST
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <title>Perch</title>
+    <item>
+      <title>Perch $VERSION</title>
+      <pubDate>$PUB_DATE</pubDate>
+      <sparkle:version>$BUILD_NUMBER</sparkle:version>
+      <sparkle:shortVersionString>$VERSION</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <sparkle:releaseNotesLink>https://github.com/KhubaibKhan4/Perch/releases/tag/v$VERSION</sparkle:releaseNotesLink>
+      <enclosure url="$DOWNLOAD_BASE/Perch-$VERSION.dmg" type="application/octet-stream" $SIGNATURE />
+    </item>
+  </channel>
+</rss>
+APPCAST
+echo "Built $DMG and build/appcast.xml"
