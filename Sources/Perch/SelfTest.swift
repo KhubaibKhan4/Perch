@@ -460,6 +460,62 @@ enum SelfTest {
         check(out != nil && out?.isEmpty == true && requests.current == nil, "gemini: notification → {} and no card")
         UserDefaults.standard.set(1.0, forKey: Prefs.replyWindow)
 
+        // The perch command
+        func runCLI(_ args: [String], wait limit: TimeInterval = 5) -> (Process, () -> (Int32, String)) {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
+            p.arguments = ["--cli"] + args
+            var env = ProcessInfo.processInfo.environment
+            env["PERCH_HOOK_SOCKET"] = socket
+            p.environment = env
+            let outPipe = Pipe()
+            p.standardOutput = outPipe
+            p.standardError = FileHandle.nullDevice
+            try? p.run()
+            var output: Data?
+            DispatchQueue.global().async {
+                let d = outPipe.fileHandleForReading.readDataToEndOfFile()
+                DispatchQueue.main.async { output = d }
+            }
+            return (p, {
+                _ = spin(until: { output != nil && !p.isRunning }, timeout: limit)
+                return (p.isRunning ? -1 : p.terminationStatus, String(decoding: output ?? Data(), as: UTF8.self))
+            })
+        }
+        let tasks = ScriptTasks.shared
+        var (_, cli) = runCLI(["status", "Deploying", "to", "staging", "--progress", "40%", "--name", "deploy", "--detail", "step 2"])
+        check(cli().0 == 0 && spin(until: { tasks.current?.name == "deploy" }), "cli: status exits 0 and shows a task")
+        check(tasks.current?.title == "Deploying to staging" && tasks.current?.progress == 0.4 && tasks.current?.detail == "step 2",
+              "cli: status title, progress and detail")
+        (_, cli) = runCLI(["status", "Uploading", "--progress", "0.8", "--name", "deploy"])
+        check(cli().0 == 0 && spin(until: { tasks.current?.progress == 0.8 }) && tasks.tasks.count == 1 && tasks.current?.detail == "step 2",
+              "cli: status updates the same task")
+        (_, cli) = runCLI(["done", "--name", "deploy"])
+        check(cli().0 == 0 && spin(until: { tasks.tasks.isEmpty }), "cli: done removes the task")
+        if case .taskDone(let title, true)? = ActivityCenter.shared.alert?.kind {
+            check(title == "Uploading", "cli: done alert uses the task's title")
+        } else { check(false, "cli: done alert uses the task's title") }
+        let (askProc, askWait) = runCLI(["ask", "Deploy to production?", "--detail", "main → prod"])
+        check(spin(until: { requests.current?.agent == .script }), "cli: ask shows a card")
+        if case .permission(_, let question, let detail, false)? = requests.current?.kind {
+            check(question == "Deploy to production?" && detail == "main → prod", "cli: ask card shows the question")
+        } else { check(false, "cli: ask card shows the question") }
+        requests.allow(requests.current!.id)
+        check(askWait().0 == 0, "cli: Allow → exit 0")
+        _ = askProc
+        (_, cli) = runCLI(["ask", "Delete the cache?"])
+        _ = spin(until: { requests.current != nil })
+        requests.deny(requests.current!.id, message: "use the staging bucket")
+        let deniedRun = cli()
+        check(deniedRun.0 == 1 && deniedRun.1.trimmingCharacters(in: .whitespacesAndNewlines) == "use the staging bucket",
+              "cli: Deny → exit 1 and prints the note")
+        (_, cli) = runCLI(["ask", "Quick?", "--timeout", "5"], wait: 12)
+        _ = spin(until: { requests.current != nil })
+        check(cli().0 == 2, "cli: unanswered → exit 2")
+        (_, cli) = runCLI(["bogus"])
+        check(cli().0 == 64, "cli: unknown command → usage, exit 64")
+        check(PerchCLI.parse(["status", "x", "--progress", "150"])?["progress"] as? Double == 1, "cli: progress clamps to 100%")
+
         // 8. Perch not running → helper says nothing, quickly
         HookServer.shared.stop()
         let start = Date()
@@ -468,6 +524,10 @@ enum SelfTest {
         check(out?.isEmpty == true && Date().timeIntervalSince(start) < 2, "hooks: no Perch → no decision (normal prompt)")
         (_, wait) = runHelper("prompt", ["conversation_id": "x", "prompt": "hi"], agent: "cursor")
         check(wait()?["continue"] as? Bool == true, "cursor: no Perch → still continue: true")
+        (_, cli) = runCLI(["status", "Still fine"])
+        check(cli().0 == 0, "cli: no Perch → status still exits 0")
+        (_, cli) = runCLI(["ask", "Anyone there?"])
+        check(cli().0 == 2, "cli: no Perch → ask exits 2")
 
         // 9. Turned off → no decision
         UserDefaults.standard.set(false, forKey: Prefs.approveInNotch)

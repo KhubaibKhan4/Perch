@@ -84,6 +84,18 @@ final class AgentRequests: ObservableObject {
             monitor.handleHook(event: "working", project: project, agent: agent)
             respond(nil)
 
+        case "cli":
+            guard req["command"] as? String == "ask" else {
+                ScriptTasks.shared.handle(req)
+                respond(nil)
+                return
+            }
+            let timeout = (req["timeout"] as? Double).map { max($0, 5) } ?? 120
+            enqueue(id: id, kind: .permission(tool: "go ahead", command: req["text"] as? String ?? "Continue?",
+                                              detail: req["detail"] as? String, canAlwaysAllow: false),
+                    req: req.merging(["perch_agent": AgentSession.Kind.script.rawValue]) { $1 }, project: project,
+                    deadline: Date().addingTimeInterval(timeout), respond: respond)
+
         case "response":
             // Cursor sends the agent's final text separately from its stop event.
             if let session = req["session_id"] as? String, let text = req["text"] as? String { lastResponses[session] = text }
@@ -150,7 +162,7 @@ final class AgentRequests: ObservableObject {
         ensureTicking()
         if !headless { Self.note("opened \(req["perch_event"] as? String ?? "?") \(req["tool_name"] as? String ?? "")") }
         // Auto mode or an allow rule often settles a permission within a moment: don't flash a card for those.
-        if case .permission = kind, !headless, Self.showDelay > 0 {
+        if case .permission = kind, agent == .claude, !headless, Self.showDelay > 0 {
             DispatchQueue.main.asyncAfter(deadline: .now() + Self.showDelay) { [weak self] in
                 guard let self, self.responders[id] != nil else { return }
                 self.checkAnsweredElsewhere()

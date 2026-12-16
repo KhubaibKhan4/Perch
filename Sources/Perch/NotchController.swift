@@ -116,7 +116,8 @@ final class NotchController: NSObject {
         // Re-fit the closed island when an activity starts, ends or an alert appears.
         activityObserver = ActivityCenter.shared.objectWillChange
             .merge(with: AgentMonitor.shared.objectWillChange, CalendarWatcher.shared.objectWillChange,
-                   ClipboardHistory.shared.objectWillChange, AgentRequests.shared.objectWillChange)
+                   ClipboardHistory.shared.objectWillChange, AgentRequests.shared.objectWillChange,
+                   ScriptTasks.shared.objectWillChange)
             .sink { [weak self] _ in
                 DispatchQueue.main.async {
                     // The root view reads these through ActivityCenter, so nudge it to redraw too.

@@ -46,7 +46,7 @@ final class SetupWindow {
 }
 
 struct SetupView: View {
-    static let height: CGFloat = 572
+    static let height: CGFloat = 646
     /// The app icon (also when run outside the bundle, as in snapshots).
     static let icon: NSImage? = Bundle.main.url(forResource: "AppIcon", withExtension: "icns").flatMap(NSImage.init(contentsOf:))
         ?? NSImage(contentsOfFile: FileManager.default.currentDirectoryPath + "/Resources/AppIcon.icns")
@@ -57,6 +57,7 @@ struct SetupView: View {
     @State private var axTrusted = AXIsProcessTrusted()
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var error: String?
+    @State private var cliLinked = PerchCLI.linkInstalled
 
     private var claudeDetected: Bool {
         FileManager.default.fileExists(atPath: AgentMonitor.settingsURL.deletingLastPathComponent().path)
@@ -111,6 +112,16 @@ struct SetupView: View {
                      done: calendar.isAuthorized) {
                     PillButton(title: calendar.status == .denied ? "Open Settings" : "Allow", prominent: true) {
                         calendar.status == .denied ? calendar.openPrivacySettings() : calendar.requestAccess()
+                    }
+                }
+                step(symbol: "terminal.fill", tint: AgentSession.Kind.script.color,
+                     title: "Use Perch from your scripts",
+                     detail: cliLinked ? "Installed at ~/.local/bin/perch. Try: perch status \"Building\" --progress 40%"
+                                       : "Adds a perch command: show progress, say done, or ask yes/no from any script.",
+                     done: cliLinked) {
+                    PillButton(title: "Install", prominent: true) {
+                        do { _ = try PerchCLI.installLink(); cliLinked = PerchCLI.linkInstalled; error = nil }
+                        catch { self.error = "Couldn't install the perch command: \(error.localizedDescription)" }
                     }
                 }
                 step(symbol: "power", tint: .green, title: "Open Perch at login",

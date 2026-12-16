@@ -12,6 +12,7 @@ struct CompactActivityView: View {
     @EnvironmentObject var icons: IconLoader
     @AppStorage(Prefs.agentDetails) private var agentDetails = true
     @EnvironmentObject var requests: AgentRequests
+    @ObservedObject private var tasks = ScriptTasks.shared
     let kind: ActivityCenter.Compact
 
     var body: some View {
@@ -61,6 +62,8 @@ struct CompactActivityView: View {
             if let s = agents.waiting.first {
                 AgentWingTitle(session: s, detailed: agentDetails)
             }
+        case .task:
+            if let t = tasks.current { TaskWingLeading(task: t) }
         case .agentWorking:
             if agentDetails, let s = agents.working.first {
                 AgentWingTitle(session: s, detailed: true)
@@ -107,6 +110,8 @@ struct CompactActivityView: View {
                 Image(systemName: "hand.raised.fill").font(.system(size: 11)).foregroundStyle(.orange)
                     .symbolEffect(.pulse)
             }
+        case .task:
+            if let t = tasks.current { TaskWingTrailing(task: t) }
         case .agentWorking:
             if agentDetails, let s = agents.working.first {
                 AgentWingProgress(session: s, others: agents.working.count - 1)
@@ -149,6 +154,16 @@ struct CompactActivityView: View {
                 AppIconView(name: app.name, image: icons.image(for: app), size: 20, tint: app.presetTint,
                             isMacIcon: app.macAppURL != nil)
             }
+        case .taskDone(let title, let success):
+            HStack(spacing: 5) {
+                Image(systemName: success ? "checkmark.circle.fill" : "xmark.octagon.fill").foregroundStyle(success ? .green : .red)
+                Text(title).font(.system(size: 12, weight: .semibold)).lineLimit(1).truncationMode(.tail)
+            }
+        case .note(let text):
+            HStack(spacing: 5) {
+                Image(systemName: "terminal.fill").foregroundStyle(AgentSession.Kind.script.color)
+                Text(text).font(.system(size: 12, weight: .semibold)).lineLimit(1).truncationMode(.tail)
+            }
         case .timerDone:
             Image(systemName: "bell.fill")
                 .font(.system(size: 13, weight: .semibold))
@@ -178,6 +193,10 @@ struct CompactActivityView: View {
             Text(project).font(.system(size: 11.5, weight: .medium)).foregroundStyle(Theme.secondary).lineLimit(1)
         case .newMessage(_, let count):
             Text("\(count) new").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(.red)
+        case .taskDone(_, let success):
+            Text(success ? "Done" : "Failed").font(.system(size: 12, weight: .semibold)).foregroundStyle(success ? .green : .red)
+        case .note:
+            EmptyView()
         case nil:
             EmptyView()
         }

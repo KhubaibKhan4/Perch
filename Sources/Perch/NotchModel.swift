@@ -144,6 +144,7 @@ final class NotchModel: ObservableObject {
             switch ActivityCenter.shared.alert?.kind {
             case .newMessage: return 92
             case .volume, .brightness: return 112
+            case .taskDone, .note: return 170
             case .agentDone, .agentNeedsYou:
                 return UserDefaults.standard.bool(forKey: Prefs.agentDetails) ? 170 : 124
             default: return 124
@@ -155,6 +156,7 @@ final class NotchModel: ObservableObject {
             return UserDefaults.standard.bool(forKey: Prefs.agentDetails) ? 170 : 66
         case .timer: return 70
         case .music: return 58
+        case .task: return 170
         case nil: break
         }
         let w = wingApps

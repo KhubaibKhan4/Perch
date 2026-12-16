@@ -38,6 +38,8 @@ struct IslandAlert: Equatable {
         case newMessage(UUID, Int)          // pinned app, unread count
         case volume(Double, Bool)           // level, muted
         case brightness(Double)
+        case taskDone(String, Bool)         // a `perch done/fail` title, success
+        case note(String)                   // `perch notify`
     }
     let kind: Kind
     let id = UUID()
@@ -47,7 +49,7 @@ struct IslandAlert: Equatable {
 final class ActivityCenter: ObservableObject {
     static let shared = ActivityCenter()
 
-    enum Compact: Equatable { case request, alert, meeting, timer, agentWaiting, music, agentWorking }
+    enum Compact: Equatable { case request, alert, meeting, timer, agentWaiting, task, music, agentWorking }
 
     @Published var nowPlaying: NowPlaying?
     @Published private(set) var pausedAt: Date?
@@ -70,6 +72,7 @@ final class ActivityCenter: ObservableObject {
         if CalendarWatcher.shared.soon != nil { return .meeting }
         if timerActive { return .timer }
         if !AgentMonitor.shared.waiting.isEmpty { return .agentWaiting }
+        if ScriptTasks.shared.current != nil { return .task }
         if showsMusic { return .music }
         if !AgentMonitor.shared.working.isEmpty { return .agentWorking }
         return nil
@@ -90,6 +93,7 @@ final class ActivityCenter: ObservableObject {
         case .meeting: return .calendar
         case .request: return .requests
         case .agentWaiting, .agentWorking: return .agents
+        case .task: return .home
         case .alert:
             switch alert?.kind {
             case .timerDone: return .timer

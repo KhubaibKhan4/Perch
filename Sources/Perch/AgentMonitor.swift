@@ -5,6 +5,8 @@ import SwiftUI
 struct AgentSession: Identifiable, Equatable {
     enum Kind: String, CaseIterable {
         case claude, codex, cursor, gemini, opencode, aider
+        /// A script talking to Perch through the `perch` command.
+        case script
 
         var name: String {
             switch self {
@@ -14,6 +16,7 @@ struct AgentSession: Identifiable, Equatable {
             case .gemini: "Gemini CLI"
             case .opencode: "OpenCode"
             case .aider: "Aider"
+            case .script: "Script"
             }
         }
         var shortName: String { self == .claude ? "Claude" : name.components(separatedBy: " ").first ?? name }
@@ -26,6 +29,7 @@ struct AgentSession: Identifiable, Equatable {
             case .gemini: Color(red: 0.45, green: 0.6, blue: 1)
             case .opencode: Color(red: 0.95, green: 0.8, blue: 0.4)
             case .aider: Color(red: 0.4, green: 0.85, blue: 0.45)
+            case .script: Color(red: 0.4, green: 0.8, blue: 1)
             }
         }
 
@@ -37,6 +41,7 @@ struct AgentSession: Identifiable, Equatable {
             case .gemini: "diamond.fill"
             case .opencode: "terminal.fill"
             case .aider: "wand.and.stars"
+            case .script: "terminal"
             }
         }
 

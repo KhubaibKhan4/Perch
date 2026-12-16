@@ -59,7 +59,7 @@ enum HookClient {
     }
 
     /// Sends the request to the app and waits for its answer; nil if Perch isn't running.
-    private static func ask(_ obj: [String: Any]) -> Data? {
+    static func ask(_ obj: [String: Any]) -> Data? {
         guard var line = try? JSONSerialization.data(withJSONObject: obj) else { return nil }
         line.append(0x0A)
 

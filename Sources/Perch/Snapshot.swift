@@ -110,6 +110,16 @@ enum Snapshot {
             }),
             ("23-compact-volume", .home, .collapsed, { activity.show(IslandAlert(kind: .volume(0.62, false)), for: 60) }),
             ("24-compact-brightness", .home, .collapsed, { activity.show(IslandAlert(kind: .brightness(0.8)), for: 60) }),
+            ("31-compact-task", .home, .collapsed, {
+                activity.dismissAlert()
+                AgentMonitor.shared.setPreview([], hooks: true)
+                ScriptTasks.shared.setPreview([.init(name: "deploy", title: "Deploying to staging", detail: "Uploading",
+                                                     progress: 0.62, symbol: "shippingbox.fill", updated: Date())])
+            }),
+            ("32-compact-task-done", .home, .collapsed, {
+                ScriptTasks.shared.setPreview([])
+                activity.show(IslandAlert(kind: .taskDone("Deployed to staging", true)), for: 60)
+            }),
             ("25-approve", .requests, .open, {
                 activity.dismissAlert()
                 AgentRequests.shared.setPreview([Self.request(.permission(tool: "run a command",
