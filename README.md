@@ -64,8 +64,35 @@ Turn it on once in the Agents tab (**Turn On**), and Claude Code stops interrupt
 
 Note: the reply box holds Claude's turn open while it's visible (12 s by default; set it to Off in Settings).
 
+### Codex, Cursor and Gemini CLI
+Connect them with the **Also connect** chips in the Agents tab (or in the setup window). Each gets what its hooks support reliably:
+
+| Agent | In the notch | Hooks file |
+|---|---|---|
+| Codex | Allow / Deny, reply when it finishes, live status | `~/.codex/hooks.json`, then type `/hooks` in Codex once to trust them |
+| Cursor | Reply when the agent finishes, live status | `~/.cursor/hooks.json` |
+| Gemini CLI | "Needs you" and "done" alerts | `~/.gemini/settings.json` |
+
+Cursor's and Gemini's pre-tool hooks fire for every command, including ones you've set to run automatically, so Perch doesn't use them for Allow/Deny. A backup of each file is saved before it's changed, and your own hooks are kept. Cursor support follows its published hooks format but hasn't been tested against a live Cursor install yet.
+
+### Claude usage
+The Agents tab shows the tokens used in your current 5-hour Claude session, when it resets, and the last 7 days, read locally from Claude Code's logs. Claude's plan limits aren't published as token counts, so Perch shows the numbers rather than a made-up percentage.
+
+### The `perch` command, for scripts
+Install it from the setup window (or `Perch --install-cli`, which links `~/.local/bin/perch`), then:
+
+```bash
+perch status "Deploying to staging" --progress 40% --detail "Uploading"
+perch done "Deployed"                  # or: perch fail "Tests failed"
+perch notify "Backup finished"
+perch ask "Deploy to production?" && ./deploy.sh   # exit 0 Allow, 1 Deny, 2 no answer
+```
+
+Status shows live beside the notch until `done`, `fail` or `clear`; `--name` keeps several tasks apart. If Perch isn't running, status messages are skipped and `ask` exits 2, so scripts never hang or break.
+
 ### Live activities
 - **Now playing** (Apple Music & Spotify): artwork, waveform, seek bar, controls.
+- **Script tasks** from the `perch` command, with progress.
 - **Timer** with presets and a ring countdown.
 - **Upcoming meeting**: "in 4m" beside the notch with a **Join** button for Zoom, Meet, Teams, Webex and FaceTime links (Calendar permission).
 - **Volume & brightness** levels, charging and battery alerts.
@@ -116,7 +143,11 @@ swift build
 .build/out/Products/Debug/Perch --selftest          # parsing, settings and end-to-end hook tests
 .build/out/Products/Debug/Perch --claude-status     # what Perch reads from recent Claude Code sessions
 build/Perch.app/Contents/MacOS/Perch --install-hooks  # same as Turn On in the Agents tab (--remove-hooks undoes it)
+build/Perch.app/Contents/MacOS/Perch --install-cli    # link the perch command into ~/.local/bin
 ```
+
+### Releasing an update
+Perch updates itself with [Sparkle](https://sparkle-project.org). `make-dmg.sh` signs the DMG with the EdDSA key stored in the release Mac's login Keychain (account `perch`) and writes `build/appcast.xml`. Bump `CFBundleShortVersionString` and `CFBundleVersion` in `Resources/Info.plist`, run `./Scripts/make-dmg.sh`, then attach **both** the DMG and `appcast.xml` to a new GitHub release tagged `v<version>`. Installed copies check `releases/latest/download/appcast.xml` once a day. Keep a backup of the signing key (`generate_keys --account perch -x <file>`): without it, existing users can't receive updates.
 
 `--selftest` edits a Claude settings file only when `PERCH_CLAUDE_SETTINGS` points at a scratch file; it never touches your real one.
 
@@ -130,6 +161,7 @@ Perch asks only when you turn a feature on:
 | Automation (Music / Spotify) | Now-playing controls and artwork |
 | Calendar | Upcoming meetings |
 | Accessibility | Dropping app windows from the notch, auto-paste from clipboard history |
+| Network | Checking GitHub once a day for updates |
 | Microphone / Camera | Only if a web app you pinned (e.g. a call) asks for it |
 
 The global shortcuts use Carbon hot keys and need no permission.
@@ -147,7 +179,14 @@ Sources/Perch/
   FeatureViews.swift                agents, shelf, calendar, quick-ask
   ActivityCenter.swift              decides what the closed island shows
   AgentMonitor.swift                finds AI agents, installs Claude Code hooks
+  ProcessTable.swift                process list via libproc (no ps/lsof launches)
+  AgentHooks.swift                  Codex, Cursor and Gemini CLI hooks and their JSON translation
   HookBridge.swift                  hook helper (--hook) and the app's Unix-socket server
+  PerchCLI.swift                    the perch command and script tasks
+  ClaudeUsage.swift                 Claude usage from session logs
+  SetupWindow.swift                 first-run setup
+  Updater.swift                     Sparkle auto-updates
+  LayerAnimations.swift             endless animations in Core Animation (keeps CPU low)
   AgentRequests.swift, ApprovalViews.swift   Allow/Deny, questions and replies
   ClaudeTranscript.swift            reads Claude Code session logs incrementally
   ClipboardHistory.swift, Shelf.swift, CalendarWatcher.swift
@@ -166,10 +205,9 @@ Scripts/                            build.sh, make-dmg.sh, make-icon.swift
 - Launch at login works when the app is in `/Applications`.
 
 ## Roadmap
-- Trial + license keys, auto-updates (Sparkle), notarized DMG
+- Notarized DMG (needs an Apple Developer ID), trial + license keys
 - More agents' live progress (Codex, Gemini CLI session logs)
 - Reply to an idle Claude session at any time (not only right after it finishes)
-- Claude plan usage meter
 
 ## License
 Copyright © 2026 Muhammad Khubaib Imtiaz. **All rights reserved.**
