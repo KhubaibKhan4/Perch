@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import SwiftUI
 
 /// Developer aid: `Perch --selftest` checks parsing and settings-file editing, then exits.
 /// Run with PERCH_CLAUDE_SETTINGS pointing at a scratch file, never the real one.
@@ -32,6 +33,36 @@ enum SelfTest {
         check(CalendarWatcher.joinURL(in: ["https://meet.google.com/abc-defg-hij"])?.host == "meet.google.com", "join: meet")
         check(CalendarWatcher.joinURL(in: ["https://example.com/agenda"]) == nil, "join: ignores normal links")
 
+        do {
+            // Working glow and spinner: real Core Animation layers with running animations.
+            let host = NSHostingView(rootView: HStack {
+                AgentGlyph(kind: .claude, size: 20, active: true)
+                WorkingSpinner()
+            }.padding(4))
+            let window = NSWindow(contentRect: NSRect(x: -2000, y: -2000, width: 80, height: 40), styleMask: .borderless, backing: .buffered, defer: false)
+            window.contentView = host
+            host.layoutSubtreeIfNeeded()
+            func find<T: NSView>(_ type: T.Type, in v: NSView) -> T? {
+                if let t = v as? T { return t }
+                for sub in v.subviews { if let t = find(type, in: sub) { return t } }
+                return nil
+            }
+            let ring = find(BreathingRing.RingView.self, in: host)
+            let spinner = find(LayerSpinner.SpinnerView.self, in: host)
+            let ringLayer = ring?.layer?.sublayers?.first
+            let ringOK = (ring?.bounds.width ?? 0) >= 19 && ringLayer?.animation(forKey: "breathe") != nil
+            check(ringOK, "working glow: sized ring that breathes")
+            let spinOK = spinner?.bounds.width == 12 && spinner?.arc.path != nil && spinner?.arc.animation(forKey: "spin") != nil
+            check(spinOK, "working spinner: 12pt arc that spins")
+            window.close()
+        }
+
+        let me = ProcessInfo.processInfo.processIdentifier
+        check(ProcessTable.all().contains { $0.pid == me && $0.ppid == getppid() }, "process table: finds itself")
+        check(ProcessTable.path(of: me) == Bundle.main.executablePath.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path }, "process table: executable path")
+        check(ProcessTable.workingDirectory(of: me) == FileManager.default.currentDirectoryPath, "process table: working directory")
+        check(ProcessTable.arguments(of: me) == CommandLine.arguments, "process table: arguments")
+        check((ProcessTable.cpuTime(of: me) ?? 0) > 0, "process table: CPU time")
         check(AgentMonitor.parseElapsed("05:07") == 307, "etime mm:ss")
         check(AgentMonitor.parseElapsed("1-02:03:04") == 93784, "etime d-hh:mm:ss")
         check(AgentSession.Kind.detect(args: ["/usr/local/bin/claude"]) == .claude, "detect claude binary")

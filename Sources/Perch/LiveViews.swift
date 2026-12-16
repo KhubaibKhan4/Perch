@@ -112,7 +112,7 @@ struct CompactActivityView: View {
                 AgentWingProgress(session: s, others: agents.working.count - 1)
             } else {
                 HStack(spacing: 5) {
-                    ProgressView().controlSize(.mini).tint(.white)
+                    WorkingSpinner()
                     if agents.working.count > 1 {
                         Text("\(agents.working.count)").font(.system(size: 12, weight: .semibold, design: .rounded))
                     }

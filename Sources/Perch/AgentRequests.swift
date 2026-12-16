@@ -53,7 +53,15 @@ final class AgentRequests: ObservableObject {
         }
         HookServer.shared.onCancel = { [weak self] id in self?.drop(id) }
         HookServer.shared.start()
-        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.tick() }
+    }
+
+    /// The countdown timer only runs while a card is up or a log is being watched, so an idle Perch doesn't wake twice a second.
+    private func ensureTicking() {
+        guard timer == nil else { return }
+        let t = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in self?.tick() }
+        t.tolerance = 0.1
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
     }
 
     // MARK: Incoming hooks
@@ -123,6 +131,7 @@ final class AgentRequests: ObservableObject {
         responders[id] = respond
         payloads[id] = req
         if case .finished = kind {} else { elsewhere.watch(id, request: req) }
+        ensureTicking()
         if !headless { Self.note("opened \(req["perch_event"] as? String ?? "?") \(req["tool_name"] as? String ?? "")") }
         // Auto mode or an allow rule often settles a permission within a moment: don't flash a card for those.
         if case .permission = kind, !headless, Self.showDelay > 0 {
@@ -253,6 +262,7 @@ final class AgentRequests: ObservableObject {
         // Keep finished cards from outliving Claude's hook timeout (10 min).
         for r in queue where now.timeIntervalSince(r.created) > 540 { release(r.id) }
         if !queue.isEmpty { objectWillChange.send() } // countdowns
+        if queue.isEmpty && elsewhere.isEmpty { timer?.invalidate(); timer = nil }
     }
 
     /// Closes cards whose tool call Claude has already run or skipped.

@@ -24,7 +24,11 @@ final class SystemHUD {
         watchDefaultDevice()
         attachVolumeListeners()
         lastBrightness = Self.brightness()
-        brightnessTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.pollBrightness() }
+        // Brightness has no change notification; a light poll with slack lets macOS batch the wakeups.
+        let t = Timer(timeInterval: 0.35, repeats: true) { [weak self] _ in self?.pollBrightness() }
+        t.tolerance = 0.1
+        RunLoop.main.add(t, forMode: .common)
+        brightnessTimer = t
     }
 
     // MARK: Volume

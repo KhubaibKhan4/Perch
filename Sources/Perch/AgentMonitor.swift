@@ -45,6 +45,13 @@ struct AgentSession: Identifiable, Equatable {
             detect(exec: args.first ?? "", commandLine: args.joined(separator: " "))
         }
 
+        /// Cheap first pass on the kernel's short process name, before reading paths and arguments.
+        static func isCandidate(comm: String) -> Bool {
+            let c = comm.lowercased()
+            return ["claude", "codex", "cursor-agent", "gemini", "opencode", "aider", "node", "bun", "deno"].contains(c)
+                || c.hasPrefix("python")
+        }
+
         static func isInterpreter(_ exec: String) -> Bool {
             ["node", "bun", "deno", "python", "python3"].contains((exec as NSString).lastPathComponent.lowercased())
         }
@@ -109,6 +116,7 @@ final class AgentMonitor: ObservableObject {
     private var transcripts: [Int32: ClaudeTranscript] = [:]
     private var lastAlert: (key: String, at: Date)?
     private var quietSamples: [Int32: Int] = [:]
+    private var lastCPU: [Int32: (Double, Date)] = [:]
     /// Latest state reported by Claude Code's own hooks, by project folder name.
     private var hookState: [String: (state: AgentSession.State, at: Date)] = [:]
 
@@ -121,7 +129,15 @@ final class AgentMonitor: ObservableObject {
     func start() {
         refreshHookStatus()
         scan()
-        timer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in self?.scan() }
+    }
+
+    /// Scan often while an agent runs, rarely when none does (Claude's hooks report changes instantly anyway).
+    private func scheduleNextScan(agentsRunning: Bool) {
+        timer?.invalidate()
+        let t = Timer(timeInterval: agentsRunning ? 1.5 : 5, repeats: false) { [weak self] _ in self?.scan() }
+        t.tolerance = agentsRunning ? 0.3 : 1.5
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
     }
 
     // MARK: Scanning
@@ -131,27 +147,36 @@ final class AgentMonitor: ObservableObject {
     private func scan() {
         queue.async { [weak self] in
             guard let self else { return }
-            // comm= is the full executable path, spaces included, so it goes last.
-            let output = Self.shell("/bin/ps", ["-axww", "-o", "pid=,ppid=,pcpu=,etime=,comm="])
+            let now = Date()
             var found: [Found] = []
             var seenInterpreters = Set<Int32>()
-            for line in output.split(separator: "\n") {
-                let parts = line.split(separator: " ", maxSplits: 4, omittingEmptySubsequences: true)
-                guard parts.count == 5, let pid = Int32(parts[0]), let ppid = Int32(parts[1]),
-                      let cpu = Double(parts[2]) else { continue }
-                let exec = String(parts[4]).trimmingCharacters(in: .whitespaces)
+            var cpuNow: [Int32: (Double, Date)] = [:]
+            for entry in ProcessTable.all() where AgentSession.Kind.isCandidate(comm: entry.comm) {
+                let pid = entry.pid
+                let exec = ProcessTable.path(of: pid) ?? entry.comm
                 var commandLine: String?
                 if AgentSession.Kind.isInterpreter(exec) {
                     seenInterpreters.insert(pid)
                     if self.commandLines[pid] == nil {
-                        self.commandLines[pid] = Self.shell("/bin/ps", ["-ww", "-o", "args=", "-p", "\(pid)"])
-                            .trimmingCharacters(in: .whitespacesAndNewlines)
+                        self.commandLines[pid] = ProcessTable.arguments(of: pid).joined(separator: " ")
                     }
                     commandLine = self.commandLines[pid]
                 }
                 guard let kind = AgentSession.Kind.detect(exec: exec, commandLine: commandLine) else { continue }
-                found.append(Found(pid: pid, ppid: ppid, cpu: cpu, elapsed: Self.parseElapsed(String(parts[3])), kind: kind))
+                let elapsed = max(1, now.timeIntervalSince(entry.startedAt))
+                // CPU % since the last scan (or over its lifetime on the first one), like ps's pcpu.
+                var cpu = 0.0
+                if let total = ProcessTable.cpuTime(of: pid) {
+                    cpuNow[pid] = (total, now)
+                    if let (before, at) = self.lastCPU[pid], now.timeIntervalSince(at) > 0.2 {
+                        cpu = max(0, total - before) / now.timeIntervalSince(at) * 100
+                    } else {
+                        cpu = total / elapsed * 100
+                    }
+                }
+                found.append(Found(pid: pid, ppid: entry.ppid, cpu: cpu, elapsed: elapsed, kind: kind))
             }
+            self.lastCPU = cpuNow
             // Helper processes spawned by an agent (sub-agents etc.) count as part of their parent.
             self.commandLines = self.commandLines.filter { seenInterpreters.contains($0.key) }
             let pids = Set(found.map(\.pid))
@@ -170,7 +195,10 @@ final class AgentMonitor: ObservableObject {
             }
             let alive = Set(found.map(\.pid))
             self.transcripts = self.transcripts.filter { alive.contains($0.key) }
-            DispatchQueue.main.async { self.merge(found, cwds: cwds, live: live) }
+            DispatchQueue.main.async {
+                self.merge(found, cwds: cwds, live: live)
+                self.scheduleNextScan(agentsRunning: !found.isEmpty)
+            }
         }
     }
 
@@ -378,8 +406,7 @@ final class AgentMonitor: ObservableObject {
                     }
                     return
                 }
-                let parent = Self.shell("/bin/ps", ["-o", "ppid=", "-p", "\(pid)"]).trimmingCharacters(in: .whitespacesAndNewlines)
-                guard let next = Int32(parent), next > 1 else { break }
+                guard let next = ProcessTable.parent(of: pid), next > 1 else { break }
                 pid = next
             }
             if let cwd = session.cwd {
@@ -409,23 +436,7 @@ final class AgentMonitor: ObservableObject {
         sessions.first { $0.kind == .claude && $0.project == project }?.title ?? project
     }
 
-    static func shell(_ path: String, _ args: [String]) -> String {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: path)
-        p.arguments = args
-        let pipe = Pipe()
-        p.standardOutput = pipe
-        p.standardError = FileHandle.nullDevice
-        do { try p.run() } catch { return "" }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
-        return String(decoding: data, as: UTF8.self)
-    }
-
-    private static func workingDirectory(of pid: Int32) -> String? {
-        let out = shell("/usr/sbin/lsof", ["-a", "-p", "\(pid)", "-d", "cwd", "-Fn"])
-        return out.split(separator: "\n").first { $0.hasPrefix("n") }.map { String($0.dropFirst()) }
-    }
+    private static func workingDirectory(of pid: Int32) -> String? { ProcessTable.workingDirectory(of: pid) }
 
     /// ps etime: [[dd-]hh:]mm:ss
     static func parseElapsed(_ s: String) -> TimeInterval {

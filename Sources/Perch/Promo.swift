@@ -47,6 +47,7 @@ enum Promo {
     static func runIfRequested() {
         let args = CommandLine.arguments
         guard let i = args.firstIndex(of: "--promo"), i + 1 < args.count else { return }
+        LayerAnimations.stillFrames = true
         let dir = URL(fileURLWithPath: args[i + 1])
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         Prefs.register()

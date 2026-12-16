@@ -59,7 +59,10 @@ final class ClipboardHistory: ObservableObject {
     }
 
     func start() {
-        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.poll() }
+        let t = Timer(timeInterval: 0.6, repeats: true) { [weak self] _ in self?.poll() }
+        t.tolerance = 0.2
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
     }
 
     private static let skipTypes: Set<String> = [

@@ -14,9 +14,16 @@ struct AgentGlyph: View {
             .foregroundStyle(kind.color)
             .frame(width: size, height: size)
             .background(Circle().fill(kind.color.opacity(0.18)))
-            .overlay(Circle().strokeBorder(kind.color.opacity(active ? 0.9 : 0), lineWidth: 1.2))
-            .shadow(color: kind.color.opacity(active ? 0.8 : 0), radius: active ? 5 : 0)
-            .symbolEffect(.pulse, isActive: active)
+            .overlay {
+                if active {
+                    if LayerAnimations.stillFrames {
+                        Circle().strokeBorder(kind.color.opacity(0.9), lineWidth: 1.2)
+                            .shadow(color: kind.color.opacity(0.8), radius: 5)
+                    } else {
+                        BreathingRing(color: kind.color.opacity(0.9))
+                    }
+                }
+            }
     }
 }
 
@@ -435,7 +442,7 @@ struct AgentWingProgress: View {
             if let live = session.live, let progress = live.progress {
                 StepRing(progress: progress, color: session.kind.color, label: "\(live.doneCount)/\(live.steps.count)")
             } else {
-                ProgressView().controlSize(.mini).tint(.white)
+                WorkingSpinner()
             }
             if others > 0 {
                 Text("+\(others)").font(.system(size: 10, weight: .bold, design: .rounded)).foregroundStyle(Theme.secondary)
