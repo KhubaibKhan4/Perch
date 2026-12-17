@@ -8,6 +8,19 @@ Macs without a notch get a virtual one.
 
 ## Install
 
+Website: **https://khubaibkhan4.github.io/Perch/**
+
+**With Homebrew:**
+
+```bash
+brew tap khubaibkhan4/tap && brew trust --cask khubaibkhan4/tap/perch
+brew install --cask khubaibkhan4/tap/perch
+```
+
+Homebrew asks you to trust a tap that isn't Homebrew's own before installing from it; that's the `brew trust` step. This also installs the `perch` command.
+
+**Or download it:**
+
 1. Download **Perch-x.y.z.dmg** from the [latest release](https://github.com/KhubaibKhan4/Perch/releases/latest).
 2. Open it and drag **Perch** onto **Applications**.
 3. Open Perch from Applications. It lives in the notch; press **⌃⌥Space** to open it.
@@ -147,7 +160,7 @@ build/Perch.app/Contents/MacOS/Perch --install-cli    # link the perch command i
 ```
 
 ### Releasing an update
-Perch updates itself with [Sparkle](https://sparkle-project.org). `make-dmg.sh` signs the DMG with the EdDSA key stored in the release Mac's login Keychain (account `perch`) and writes `build/appcast.xml`. Bump `CFBundleShortVersionString` and `CFBundleVersion` in `Resources/Info.plist`, run `./Scripts/make-dmg.sh`, then attach **both** the DMG and `appcast.xml` to a new GitHub release tagged `v<version>`. Installed copies check `releases/latest/download/appcast.xml` once a day. Keep a backup of the signing key (`generate_keys --account perch -x <file>`): without it, existing users can't receive updates.
+Perch updates itself with [Sparkle](https://sparkle-project.org). `make-dmg.sh` signs the DMG with the EdDSA key stored in the release Mac's login Keychain (account `perch`) and writes `build/appcast.xml`. Bump `CFBundleShortVersionString` and `CFBundleVersion` in `Resources/Info.plist`, run `./Scripts/make-dmg.sh`, then attach **both** the DMG and `appcast.xml` to a new GitHub release tagged `v<version>`. Then update `version` and `sha256` (printed by `make-dmg.sh`) in `Casks/perch.rb` of [KhubaibKhan4/homebrew-tap](https://github.com/KhubaibKhan4/homebrew-tap) and push. Installed copies check `releases/latest/download/appcast.xml` once a day. Keep a backup of the signing key (`generate_keys --account perch -x <file>`): without it, existing users can't receive updates.
 
 `--selftest` edits a Claude settings file only when `PERCH_CLAUDE_SETTINGS` points at a scratch file; it never touches your real one.
 

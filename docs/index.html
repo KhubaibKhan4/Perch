@@ -56,9 +56,12 @@
   .button:hover { background: #fff; }
   .button svg { width: 18px; height: 18px; }
   .brew {
-    display: inline-flex; align-items: center; gap: 10px; padding: 8px 8px 8px 18px; border-radius: 999px;
-    background: var(--panel); border: 1px solid var(--line); font: 15px/1 ui-monospace, "SF Mono", Menlo, monospace; color: var(--text);
+    display: flex; align-items: center; gap: 12px; margin: 18px auto 0; width: fit-content; max-width: 100%;
+    padding: 10px 10px 10px 18px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); text-align: left;
   }
+  .brew pre { background: none; border: 0; padding: 0; font-size: 13.5px; line-height: 1.6; overflow-x: auto; color: var(--text); }
+  .brew-label { margin: 22px 0 0; font-size: 14px; color: var(--dim); }
+  .brew-label + .brew { margin-top: 8px; }
   .brew button {
     border: 0; background: #23232c; color: var(--text); border-radius: 999px; padding: 8px 14px; cursor: pointer;
     font: 600 13px -apple-system, BlinkMacSystemFont, sans-serif;
@@ -125,7 +128,7 @@
     .feature.flip .copy { order: 0; }
     .grid { grid-template-columns: 1fr; }
     .islands { grid-template-columns: 1fr; }
-    .brew { font-size: 13px; }
+    .brew pre { font-size: 12px; }
   }
 </style>
 </head>
@@ -142,7 +145,12 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12M6 11l6 6 6-6M5 20h14"/></svg>
       <span id="download-label">Download for Mac</span>
     </a>
-    <div class="brew"><span id="brew-cmd">brew install --cask khubaibkhan4/tap/perch</span><button type="button" id="copy">Copy</button></div>
+  </div>
+  <p class="brew-label">or with Homebrew</p>
+  <div class="brew">
+    <pre id="brew-cmd">brew tap khubaibkhan4/tap &amp;&amp; brew trust --cask khubaibkhan4/tap/perch
+brew install --cask khubaibkhan4/tap/perch</pre>
+    <button type="button" id="copy">Copy</button>
   </div>
   <p class="meta">Free · macOS 14 or later · Apple Silicon and Intel · <span id="version">updates itself</span></p>
 
