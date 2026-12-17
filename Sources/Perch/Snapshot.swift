@@ -151,7 +151,8 @@ enum Snapshot {
             let size = model.shapeSize
             let frame = NSRect(x: 0, y: 0, width: size.width + 80, height: size.height + 40)
             let root = ZStack(alignment: .top) {
-                Color(white: 0.82) // stand-in for a desktop wallpaper
+                // Stand-in for a desktop wallpaper; PERCH_SNAPSHOT_CLEAR=1 renders a transparent background (website).
+                ProcessInfo.processInfo.environment["PERCH_SNAPSHOT_CLEAR"] == nil ? Color(white: 0.82) : Color.clear
                 NotchRootView()
             }
             .environmentObject(model)
