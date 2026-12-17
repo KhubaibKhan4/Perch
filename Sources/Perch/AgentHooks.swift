@@ -72,9 +72,28 @@ enum AgentHooks {
     enum Status { case none, current, outdated }
 
     static func status(_ i: Integration) -> Status {
-        guard let text = try? String(contentsOf: i.configURL, encoding: .utf8),
-              text.contains("--agent \(i.kind.rawValue)") else { return .none }
-        return text.contains(AgentMonitor.helperPath) ? .current : .outdated
+        guard let data = try? Data(contentsOf: i.configURL),
+              let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let hooks = root["hooks"] as? [String: Any] else { return .none }
+        let ours = perchCommands(in: hooks, i)
+        guard ours.contains(where: { $0.contains("--agent \(i.kind.rawValue)") }) else { return .none }
+        let wanted = Set(i.specs.map { command($0.perchEvent, agent: i.kind) })
+        return Set(ours) == wanted ? .current : .outdated
+    }
+
+    /// A Perch hook command that belongs in this agent's file: tagged for it, or untagged (Claude-format
+    /// Perch hooks copied over from Claude's settings, which would show a second, Claude-style card).
+    private static func isPerch(_ command: String, _ i: Integration) -> Bool {
+        guard command.contains("--hook "), command.contains("/Perch\"") || command.contains("/Perch ") else { return false }
+        return command.contains("--agent \(i.kind.rawValue)") || !command.contains("--agent ")
+    }
+
+    private static func perchCommands(in hooks: [String: Any], _ i: Integration) -> [String] {
+        hooks.values.flatMap { value -> [String] in
+            ((value as? [[String: Any]]) ?? []).flatMap { entry in
+                ((entry["hooks"] as? [[String: Any]]) ?? [entry]).compactMap { $0["command"] as? String }
+            }
+        }.filter { isPerch($0, i) }
     }
 
     /// Adds Perch's hooks (after saving a backup copy); the agent's other hooks are kept.
@@ -106,7 +125,7 @@ enum AgentHooks {
             guard var list = value as? [[String: Any]] else { continue }
             list.removeAll { entry in
                 let commands = ((entry["hooks"] as? [[String: Any]]) ?? [entry]).compactMap { $0["command"] as? String }
-                return commands.contains { $0.contains("--hook ") && $0.contains("--agent \(i.kind.rawValue)") }
+                return commands.contains { isPerch($0, i) }
             }
             hooks[event] = list.isEmpty ? nil : list
         }

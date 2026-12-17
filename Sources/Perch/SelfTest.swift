@@ -177,6 +177,24 @@ enum SelfTest {
             let backHooks = back["hooks"] as! [String: Any]
             check(backHooks.count == 1 && (backHooks["Stop"] as! [Any]).count == 1, "codex hooks: remove keeps only the user's")
             check(AgentHooks.all.allSatisfy { AgentHooks.status($0) == .none }, "agents: status none after remove")
+
+            // Claude-format Perch hooks copied into Codex's file (no --agent) get replaced, not duplicated.
+            let helper = AgentMonitor.helperPath
+            let copied = #"{"hooks":{"PermissionRequest":[{"hooks":[{"type":"command","command":"\"HELPER\" --hook permission","timeout":600}]}],"#
+                + #""PreToolUse":[{"matcher":"AskUserQuestion","hooks":[{"type":"command","command":"\"HELPER\" --hook question","timeout":600}]}],"#
+                + #""Stop":[{"hooks":[{"type":"command","command":"say done"}]}]}}"#
+            try copied.replacingOccurrences(of: "HELPER", with: helper).write(to: AgentHooks.codex.configURL, atomically: true, encoding: .utf8)
+            check(AgentHooks.status(AgentHooks.codex) == .none, "codex: copied Claude hooks alone aren't 'connected'")
+            try AgentHooks.install(AgentHooks.codex)
+            let fixed = (try JSONSerialization.jsonObject(with: Data(contentsOf: AgentHooks.codex.configURL)) as! [String: Any])["hooks"] as! [String: Any]
+            let perms = (fixed["PermissionRequest"] as! [[String: Any]]).flatMap { ($0["hooks"] as! [[String: Any]]).compactMap { $0["command"] as? String } }
+            check(perms.count == 1 && perms[0].hasSuffix("--agent codex") && fixed["PreToolUse"] == nil
+                  && (fixed["Stop"] as! [Any]).count == 2, "codex: copied Claude-format Perch hooks replaced, user's kept")
+            check(AgentHooks.status(AgentHooks.codex) == .current, "codex: status current after cleanup")
+            var both = fixed
+            both["PreToolUse"] = [["matcher": "AskUserQuestion", "hooks": [["type": "command", "command": "\"\(helper)\" --hook question"]]]]
+            try JSONSerialization.data(withJSONObject: ["hooks": both]).write(to: AgentHooks.codex.configURL)
+            check(AgentHooks.status(AgentHooks.codex) == .outdated, "codex: stray copied hook shows Update")
         } catch { check(false, "agents: \(error)") }
 
         print("info: volume", SystemHUD.volume(of: SystemHUD.defaultOutputDevice()).map { String(format: "%.2f", $0) } ?? "n/a",
