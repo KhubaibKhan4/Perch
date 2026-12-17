@@ -509,7 +509,7 @@ enum SelfTest {
             p.environment = env
             let outPipe = Pipe()
             p.standardOutput = outPipe
-            p.standardError = FileHandle.nullDevice
+            p.standardError = outPipe // stderr too, so a wrong "isn't running" warning shows up in tests
             try? p.run()
             var output: Data?
             DispatchQueue.global().async {
@@ -523,7 +523,9 @@ enum SelfTest {
         }
         let tasks = ScriptTasks.shared
         var (_, cli) = runCLI(["status", "Deploying", "to", "staging", "--progress", "40%", "--name", "deploy", "--detail", "step 2"])
-        check(cli().0 == 0 && spin(until: { tasks.current?.name == "deploy" }), "cli: status exits 0 and shows a task")
+        let first = cli()
+        check(first.0 == 0 && spin(until: { tasks.current?.name == "deploy" }), "cli: status exits 0 and shows a task")
+        check(first.1.isEmpty, "cli: status prints nothing when Perch is running (got: \(first.1))")
         check(tasks.current?.title == "Deploying to staging" && tasks.current?.progress == 0.4 && tasks.current?.detail == "step 2",
               "cli: status title, progress and detail")
         (_, cli) = runCLI(["status", "Uploading", "--progress", "0.8", "--name", "deploy"])

@@ -87,7 +87,7 @@ final class AgentRequests: ObservableObject {
         case "cli":
             guard req["command"] as? String == "ask" else {
                 ScriptTasks.shared.handle(req)
-                respond(nil)
+                respond(["ok": true]) // an empty reply would read as "Perch isn't running"
                 return
             }
             let timeout = (req["timeout"] as? Double).map { max($0, 5) } ?? 120
